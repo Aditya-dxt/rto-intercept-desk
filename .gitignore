@@ -16,8 +16,9 @@ htmlcov/
 .coverage
 coverage.xml
 
-# Dataset pack (kept local only)
+# Dataset pack and source inputs (kept local only)
 data/pack/
+docs/source/
 
 # Frontend / Node
 console/node_modules/
