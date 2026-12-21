@@ -1,0 +1,25 @@
+# Architectural Decisions Log
+
+## 2026-12-21 — Python 3.11+ local compatibility with Python 3.12 container target
+- **Context:** The local Windows environment runs Python 3.11.9, while production targets Python 3.12-slim.
+- **Options:** Require Python 3.12 locally vs. target `>=3.11` in `pyproject.toml` and test on 3.11 locally + 3.12 in GitHub Actions CI.
+- **Choice:** Support Python `>=3.11` without 3.12-only syntax (`type X = ...`), keeping Dockerfile and CI on 3.12.
+- **Cost:** Minor syntax discipline; eliminates local toolchain mismatch.
+
+## 2026-12-21 — Secret scanning via `detect-secrets` locally + `gitleaks` in CI
+- **Context:** `gitleaks` binary is not installed on the Windows host, while CI runs on Ubuntu.
+- **Options:** Skip local secret checks vs. run `detect-secrets` via `pip` in local pre-commit/Makefile and keep `gitleaks` in GitHub Actions CI.
+- **Choice:** Both: `detect-secrets` locally and `gitleaks` in CI.
+- **Cost:** Two tiny configs to maintain; guarantees zero secrets leak into git history.
+
+## 2026-12-21 — Keep `docs/source/` and `data/pack/` out of git
+- **Context:** The pilot pack (`2,000` NDRs, `300` conversations) and source handouts live locally during development.
+- **Options:** Commit raw pack files vs. keep them in gitignored `data/pack/` and `docs/source/`.
+- **Choice:** Gitignore both and distill requirements into `docs/discovery.md`.
+- **Cost:** Evaluators cloning the repo must place their own pack in `data/pack/` to re-run the offline harness; keeps repo lean and clean.
+
+## 2026-12-21 — Single in-process asyncio scheduler instead of Celery/Redis
+- **Context:** We need background polling (`GET /v1/ndr`), 1-reminder timers, and `tms_outbox` startup sweeps.
+- **Options:** Separate Celery/RQ worker + Redis broker vs. an in-process `asyncio` task loop inside FastAPI lifespan backed by Postgres `tms_outbox` and `poll_state`.
+- **Choice:** In-process `asyncio` scheduler with Postgres-persisted state.
+- **Cost:** Assumes single-instance deployment (`1` web worker) for the 2,000-event pilot; at 2,000-brand scale we would move polling/outbox workers to a separate queue consumer using `SELECT ... FOR UPDATE SKIP LOCKED`.
