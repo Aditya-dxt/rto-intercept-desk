@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     enable_eval_hooks: bool = Field(default=False)
     ops_password: str = Field(default="")
+    app_encryption_key: str = Field(default="")
     shadow_mode: bool = Field(default=False)
     chaos_enabled: bool = Field(default=False)
     require_confirmation_in_eval: bool = Field(default=False)
