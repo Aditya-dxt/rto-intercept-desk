@@ -72,7 +72,7 @@ async def test_outbox_reconciles_when_all_write_responses_drop() -> None:
         row = await execute_tms_write(
             session_maker,
             client,
-            api_key="k-rec",
+            api_key="k-rec",  # pragma: allowlist secret
             awb="DLVREC1",
             action="reattempt",
             params={"date": "2026-12-23", "slot": "morning", "note": "gate 2"},
@@ -120,7 +120,7 @@ async def test_outbox_parallel_calls_and_replay_produce_single_booking() -> None
             execute_tms_write(
                 session_maker,
                 client,
-                api_key="k-par",
+                api_key="k-par",  # pragma: allowlist secret
                 awb="DLVPAR1",
                 action="payment_mode",
                 params={"mode": "prepaid"},
@@ -130,7 +130,7 @@ async def test_outbox_parallel_calls_and_replay_produce_single_booking() -> None
             execute_tms_write(
                 session_maker,
                 client,
-                api_key="k-par",
+                api_key="k-par",  # pragma: allowlist secret
                 awb="DLVPAR1",
                 action="payment_mode",
                 params={"mode": "prepaid"},
@@ -224,7 +224,7 @@ async def test_shadow_mode_proposes_write_without_calling_tms() -> None:
         row = await execute_tms_write(
             session_maker,
             client,
-            api_key="k-shd",
+            api_key="k-shd",  # pragma: allowlist secret
             awb="DLVSHD1",
             action="opt_out",
             params={},

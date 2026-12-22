@@ -42,8 +42,13 @@ async def test_resumable_poller_paginates_and_dedupes() -> None:
 
         # First tick: max_pages_per_tick=1, per_page=2 -> ingests 2 items, next_page=2
         r1 = await poll_ndr_pages(
-            session_maker, client, api_key="key-1", cipher=cipher, clock=clk,
-            max_pages_per_tick=1, per_page=2,
+            session_maker,
+            client,
+            api_key="key-1",  # pragma: allowlist secret
+            cipher=cipher,
+            clock=clk,
+            max_pages_per_tick=1,
+            per_page=2,
         )
         assert r1.pages_fetched == 1
         assert r1.ingested_count == 2
@@ -52,8 +57,13 @@ async def test_resumable_poller_paginates_and_dedupes() -> None:
 
         # Second tick: finish remaining 2 pages (2 + 1 items) -> wraps back to page 1
         r2 = await poll_ndr_pages(
-            session_maker, client, api_key="key-1", cipher=cipher, clock=clk,
-            max_pages_per_tick=5, per_page=2,
+            session_maker,
+            client,
+            api_key="key-1",  # pragma: allowlist secret
+            cipher=cipher,
+            clock=clk,
+            max_pages_per_tick=5,
+            per_page=2,
         )
         assert r2.pages_fetched == 2
         assert r2.ingested_count == 3
@@ -62,8 +72,13 @@ async def test_resumable_poller_paginates_and_dedupes() -> None:
 
         # Re-polling does not duplicate existing shipments
         r3 = await poll_ndr_pages(
-            session_maker, client, api_key="key-1", cipher=cipher, clock=clk,
-            max_pages_per_tick=5, per_page=2,
+            session_maker,
+            client,
+            api_key="key-1",  # pragma: allowlist secret
+            cipher=cipher,
+            clock=clk,
+            max_pages_per_tick=5,
+            per_page=2,
         )
         assert r3.ingested_count == 0
     finally:
