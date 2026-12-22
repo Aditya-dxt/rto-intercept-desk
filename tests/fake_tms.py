@@ -41,8 +41,20 @@ class FakeTMSState:
         }
         self.shipments[awb] = {
             "awb": awb,
+            "brand": "Bewakoof",
             "status": "ndr_open",
-            "timeline": [{"type": "ndr_created", "reason_code": "CUSTOMER_NOT_REACHABLE"}],
+            "payment_mode": "COD",
+            "cod_amount": 599,
+            "address": {"line1": "12 MG Road", "city": "Bengaluru", "pincode": "560038"},
+            "next_attempt": None,
+            "opted_out": False,
+            "timeline": [
+                {
+                    "at": "2026-12-21T09:00:00.000Z",
+                    "event": "DELIVERY_FAILED",
+                    "detail": "CUSTOMER_NOT_REACHABLE",
+                }
+            ],
         }
 
 
@@ -82,12 +94,19 @@ def create_fake_tms_app(state: FakeTMSState | None = None) -> tuple[FastAPI, Fak
         _require_auth(authorization)
         if awb is not None:
             item = st.ndrs.get(awb)
-            return {"items": [item] if item else [], "next_page": None}
+            data = [item] if item else []
+            return {"data": data, "page": 1, "per_page": 1, "total": len(data), "next_page": None}
         matching = [n for n in st.ndrs.values() if n.get("status", "open") == status]
         start = (page - 1) * per_page
         chunk = matching[start : start + per_page]
         next_page = page + 1 if (start + per_page) < len(matching) else None
-        return {"items": chunk, "page": page, "per_page": per_page, "next_page": next_page}
+        return {
+            "data": chunk,
+            "page": page,
+            "per_page": per_page,
+            "total": len(matching),
+            "next_page": next_page,
+        }
 
     @app.get("/v1/shipments/{awb}")
     async def get_shipment(
@@ -135,8 +154,23 @@ def create_fake_tms_app(state: FakeTMSState | None = None) -> tuple[FastAPI, Fak
             "idempotency_key": idempotency_key,
         }
         st.bookings.append(booking)
+        event_map = {
+            "reattempt": "REATTEMPT_SCHEDULED",
+            "address": "ADDRESS_UPDATED",
+            "payment_mode": "PAYMENT_MODE_PREPAID",
+            "rto": "RTO_CONFIRMED",
+            "opt_out": "OPTED_OUT",
+        }
         st.shipments[awb]["status"] = f"{action}_done"
-        st.shipments[awb]["timeline"].append({"type": action, "payload": payload})
+        if action == "opt_out":
+            st.shipments[awb]["opted_out"] = True
+        st.shipments[awb]["timeline"].append(
+            {
+                "at": "2026-12-22T12:00:00.000Z",
+                "event": event_map.get(action, action),
+                "detail": payload,
+            }
+        )
         if awb in st.ndrs:
             st.ndrs[awb]["status"] = "closed"
 

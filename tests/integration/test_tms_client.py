@@ -59,7 +59,7 @@ async def test_5xx_storm_and_429_eventually_succeed() -> None:
     )
     try:
         ndr = await client.get_ndr_by_awb("tenant-key-2", "DLV200")
-        assert ndr["items"][0]["awb"] == "DLV200"
+        assert ndr["data"][0]["awb"] == "DLV200"
         snap = buckets.for_key("tenant-key-2").snapshot()
         assert snap["count_429"] == 1
         assert snap["count_5xx"] == 2
