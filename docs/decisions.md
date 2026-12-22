@@ -23,3 +23,9 @@
 - **Options:** Separate Celery/RQ worker + Redis broker vs. an in-process `asyncio` task loop inside FastAPI lifespan backed by Postgres `tms_outbox` and `poll_state`.
 - **Choice:** In-process `asyncio` scheduler with Postgres-persisted state.
 - **Cost:** Assumes single-instance deployment (`1` web worker) for the 2,000-event pilot; at 2,000-brand scale we would move polling/outbox workers to a separate queue consumer using `SELECT ... FOR UPDATE SKIP LOCKED`.
+
+## 2026-12-22 — `aiosqlite` in dev tests only while targeting Postgres in production
+- **Context:** Local Windows workstation lacks Docker/Postgres daemon, while production uses Neon/Railway Postgres with `JSONB`.
+- **Options:** Require a running Postgres container for every `pytest` run vs. use `JSON().with_variant(JSONB, "postgresql")` and `sqlite+aiosqlite:///:memory:` in test fixtures while keeping `asyncpg` + Postgres migrations in production.
+- **Choice:** `JSONB_VARIANT` with in-memory `aiosqlite` in `dev` test dependencies only.
+- **Cost:** Dialect differences (e.g., Postgres-specific JSON operators) must be avoided or explicitly tested against live Postgres before deployment.
