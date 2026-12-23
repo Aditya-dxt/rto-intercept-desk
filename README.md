@@ -214,7 +214,7 @@ Start a conversation for an AWB (reads from TMS sandbox using the supplied key):
 ```bash
 curl -s -X POST http://localhost:8000/api/eval/conversations \
   -H "Content-Type: application/json" \
-  -d '{"awb":"DLVSAMPLE100000","tms_api_key":"YOUR_SANDBOX_KEY"}'
+  -d '{"awb":"DLVSAMPLE100000","tms_api_key":"<TMS_SANDBOX_KEY>"}'  # pragma: allowlist secret
 ```
 
 Deliver a customer turn synchronously (returns only after reasoning, pincode checks, and TMS write-back complete):
