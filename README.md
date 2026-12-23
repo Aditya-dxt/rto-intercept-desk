@@ -1,153 +1,308 @@
-# Rescue Desk — NDR recovery for Dellivery
+# Rescue Desk — NDR Recovery & Idempotent TMS Dispatch Platform
 
-WhatsApp-style AI delivery recovery agent, idempotent TMS write-back pipeline, and Gurugram ops console built for Dellivery COD non-delivery reports (NDRs).
+<div align="center">
 
-- **Live URL:** Pending Phase 6 deployment (target: always-on instance live until 31 Jan)
-- **Incognito / Test Access:** Ops console will load open in incognito; admin controls (`CHAOS_ENABLED`, `SHADOW_MODE`) gate behind `OPS_PASSWORD` when set.
-- **Repo Status:** Phases 1–3 complete (`36` commits across Dec 21–23, `48` passing `pytest` tests, `ruff` and `detect-secrets` green).
+**Reach Every Failed COD Shipment in Minutes. Write Back to the TMS Exactly Once.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI_%2B_SQLAlchemy_2.0-009688.svg)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_%2B_Alembic-336791.svg)](https://www.postgresql.org/)
+[![Tests: 48 Passing](https://img.shields.io/badge/Tests-48_Passing-brightgreen.svg)](#10-testing--validation)
+[![Track: India AI Open R2](https://img.shields.io/badge/India_AI_Open-Round_2_FDE-orange.svg)](#12-build-timeline--roadmap)
+
+**Solo FDE Build by Aditya Dixit** · [GitHub Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · `main` branch
+
+</div>
 
 ---
 
-## 1. System Architecture
+## Table of Contents
 
-The core design rule is strict separation between extraction and execution: **the LLM never decides what gets written to the TMS.** Code normalizes scripts, enforces IST dates and no-Sunday bounds, checks live pincode serviceability, masks PII before prompts and logs, and writes through a Postgres-backed `tms_outbox`.
+- [1. Executive Summary](#1-executive-summary)
+- [2. Core Philosophy: LLMs Extract, Deterministic Code Decides](#2-core-philosophy)
+- [3. The Problem & Pilot Success Targets](#3-the-problem--pilot-success-targets)
+- [4. Multi-Layer Architecture Views](#4-multi-layer-architecture-views)
+- [5. The Nine Conversation Outcomes & Priority Rules](#5-the-nine-conversation-outcomes--priority-rules)
+- [6. Repository Layout & Code Symbols](#6-repository-layout--code-symbols)
+- [7. API & Persistence Contracts](#7-api--persistence-contracts)
+- [8. Feature Status Matrix](#8-feature-status-matrix)
+- [9. Quickstart & Installation](#9-quickstart--installation)
+- [10. Testing & Validation](#10-testing--validation)
+- [11. AI Usage Log & Known Limitations](#11-ai-usage-log--known-limitations)
+- [12. Build Timeline & Roadmap](#12-build-timeline--roadmap)
+
+---
+
+## 1. Executive Summary
+
+**Dellivery** ships for **2,000 D2C brands**. Roughly **18% of Cash-on-Delivery (COD)** shipments fail on the first attempt—producing a Non-Delivery Report (NDR) for unreachable customers, bad addresses, future delivery requests, refusals, or cash unavailability. A 40-person NDR desk in Gurugram manually calls customers from spreadsheets, reaching only **35%**—often after the courier has already triggered Return-to-Origin (RTO) at **₹150 to ₹200** per shipment.
+
+**Rescue Desk** is an FDE-built NDR recovery system spanning three operational guarantees:
+- **Multilingual Recovery:** Engages customers in **English, Hinglish (Roman Hindi), Hindi (Devanagari), and Tamil (Tamil script)** tailored to the NDR `reason_code`, brand tone, item, COD amount, and attempt urgency.
+- **Deterministic Validation & Guardrails:** Normalizes Devanagari/Tamil pincode digits, verifies pincode serviceability live against the TMS before any address write, enforces IST date windows (`today` to `+3 days`, **no Sundays**), masks PII before prompts/logs, blocks discount/refund promises, and enforces instant `STOP` opt-outs.
+- **Idempotent TMS Write-Back:** Routes every shipment mutation through a Postgres-backed `tms_outbox` with per-shipment locking, 24-rpm rate-limit priority lanes, jittered retries, deterministic `Idempotency-Key` headers, and `GET /v1/shipments/{awb}` reconciliation for dropped write responses.
+
+- **Live Deployment:** Pending Phase 6 deployment (target: always-on instance live until 31 Jan)
+- **Incognito Access Policy:** Ops console will load open in incognito; admin fault-injection/shadow toggles gate behind `OPS_PASSWORD` when configured.
+
+---
+
+## 2. Core Philosophy
+
+> **"LLMs Extract. Deterministic Code Validates and Writes."**
+> Critical TMS mutations, date-window checks, pincode serviceability, `STOP` opt-outs, and idempotency keys are **never** delegated to an LLM. The LLM (or deterministic fallback when offline/timed out) parses unstructured multilingual messages into structured JSON. Strict Python rules validate every field and control every TMS write.
 
 ```mermaid
 flowchart LR
-    TMS["Dellivery TMS Sandbox\n(30 rpm, flaky 5xx, dropped writes)"]
-    POLLER["Resumable Poller\n(poll_ndr_pages, 50/page)"]
-    HOOK["Webhook Receiver\n(POST /api/webhooks/tms)"]
-    INGEST["Shared Ingest\n(ingest_ndr_event, dedupe by ndr_id)"]
-    DB[("Postgres\n7 tables via Alembic")]
+    A["Untrusted Customer Message\n(EN / Hinglish / HI / TA)"] --> B["Deterministic Pre-Checks\n(STOP, Abuse, Pincode Digits, Masking)"]
+    B --> C["Hybrid NLU Parser\n(Regex/Dates + Gemini JSON Fallback)"]
+    C --> D{"State Machine & Validators\n(IST Window, No Sundays, Pincode API)"}
+    D -->|"Invalid / Incomplete"| E["Clarify or Reject in Customer Script"]
+    D -->|"Valid Action"| F["Durable tms_outbox + Idempotency-Key\n(Per-Shipment Lock -> TMS Write)"]
+```
 
-    CHAT["Customer Channel\n(Eval Hooks + Simulator)"]
-    PII["PII Masker & Pre-Checks\n(mask, STOP, abuse, pincode digits)"]
-    NLU["Hybrid NLU\n(deterministic + Gemini fallback)"]
-    FSM["State Machine & Validators\n(evaluate_turn, IST clock, Sunday check)"]
-    OUTBOX["Durable Outbox\n(execute_tms_write + Idempotency-Key)"]
-    CLIENT["TMS Client\n(24 rpm bucket, write priority, jitter retry)"]
+---
 
-    TMS -->|"GET /v1/ndr"| POLLER
-    TMS -->|"ndr.created"| HOOK
-    POLLER --> INGEST
-    HOOK --> INGEST
-    INGEST --> DB
+## 3. The Problem & Pilot Success Targets
 
-    CHAT --> PII --> NLU --> FSM
-    FSM -->|"verify first"| CLIENT
+| Operational Metric | Current Gurugram Desk | 4-Week Pilot Target | How Rescue Desk Achieves It |
+| :--- | :--- | :--- | :--- |
+| **Time to First Contact** | Hours (manual spreadsheet dialer) | **< 30 minutes** | Resumable `GET /v1/ndr` poller + `/api/webhooks/tms` ingest |
+| **Customer Reach Rate** | ~35% reached by phone | **Automated WhatsApp-style reach** | Reason-aware opener in `preferred_language` or bilingual EN/Hinglish |
+| **Pilot Brand RTO Rate** | 31% | **< 24%** | Fast slot/address/prepaid rescue before courier closes run |
+| **Re-attempt Delivery Success** | Manual unverified updates | **> 70%** | Hard IST date/slot bounds + live `GET /v1/pincodes/{pin}` check |
+| **Median Time to Resolve** | > 4 hours | **< 2 hours** | Single-turn multi-slot extraction + 1-reminder escalation |
+| **Cost per Rescued Shipment** | Manual call center labor | **< ₹10 / rescued** | Rules-first pre-checks + fast Flash model tracked in `app/agent/cost.py` |
+
+---
+
+## 4. Multi-Layer Architecture Views
+
+### View A — End-to-End Layered System (`flowchart TD`)
+
+```mermaid
+flowchart TD
+    subgraph INGEST ["LAYER 1: RESILIENT TMS INGESTION"]
+        TMS["Dellivery TMS Sandbox\n(30 rpm limit, random 5xx, dropped responses)"]
+        POLL["Resumable Poller\napp/tms/poller.py (50/page, PollState cursor)"]
+        HOOK["Webhook Endpoint\nPOST /api/webhooks/tms"]
+        ING["Shared Idempotent Ingest\ningest_ndr_event (dedupe by ndr_id)"]
+    end
+
+    subgraph AGENT ["LAYER 2: MULTILINGUAL AGENT & SAFETY"]
+        PII["PII Masking & Field Cipher\napp/security.py (mask phones/addresses/keys)"]
+        NLU["Hybrid NLU + Date/Address Parsers\ndates_nlu.py, address_nlu.py, nlu.py"]
+        FSM["Pure State Machine\nstates.py + machine.py (9 outcomes)"]
+    end
+
+    subgraph EVIDENCE ["LAYER 3: IDEMPOTENT WRITE-BACK & AUDIT"]
+        OUTBOX["Durable Outbox & Lock\napp/tms/outbox.py (tms_outbox + replay + sweep)"]
+        CLIENT["Rate-Limited TMS Client\napp/tms/client.py (24 rpm bucket + jitter retry)"]
+        TL["Append-Only Masked Timeline\napp/timeline.py -> timeline_events"]
+    end
+
+    TMS -->|"GET /v1/ndr"| POLL --> ING
+    TMS -->|"ndr.created"| HOOK --> ING
+    ING --> PII --> NLU --> FSM
+    FSM -->|"verify serviceability"| CLIENT
     CLIENT -->|"GET /v1/pincodes/{pin}"| TMS
     FSM --> OUTBOX --> CLIENT
     CLIENT -->|"POST + Idempotency-Key"| TMS
-    OUTBOX --> DB
+    OUTBOX --> TL
+    ING --> TL
 ```
 
-### Idempotent Write & Dropped-Response Recovery
+### View B — Idempotent Write & Dropped-Response Recovery (`sequenceDiagram`)
 
 ```mermaid
 sequenceDiagram
-    participant Runner as agent/runner.py
+    autonumber
+    participant Runner as app/agent/runner.py
     participant Lock as ShipmentLockRegistry
     participant DB as Postgres (tms_outbox)
+    participant Client as app/tms/client.py
     participant TMS as Dellivery TMS API
 
-    Runner->>Lock: acquire((tenant_hash, awb))
-    Runner->>DB: lookup idempotency_key = sha256(tenant|awb|action|params)
-    alt row exists with status = "done"
-        DB-->>Runner: return cached response_body (0 TMS calls)
-    else new or pending row
-        Runner->>DB: insert row (status = "pending" -> "in_flight")
-        Runner->>TMS: POST /v1/shipments/{awb}/... [Idempotency-Key]
+    Runner->>Lock: acquire((tenant_key_hash, awb))
+    Runner->>DB: lookup sha256(tenant | awb | action | canonical_json)
+    alt Row exists with status = "done"
+        DB-->>Runner: Return stored response_body (0 TMS calls)
+    else New or pending write
+        Runner->>DB: Insert row (status = "pending" -> "in_flight")
+        Runner->>Client: Dispatch with Idempotency-Key (high-priority lane)
+        Client->>TMS: POST /v1/shipments/{awb}/... [Idempotency-Key]
         alt HTTP 200 OK
-            TMS-->>Runner: response_body
-            Runner->>DB: mark "done" + append WRITE_SUCCESS timeline event
-        else Response dropped after commit (RemoteProtocolError / 5xx)
-            Runner->>TMS: retry with SAME Idempotency-Key (full jitter backoff)
-            opt retries exhausted
-                Runner->>TMS: GET /v1/shipments/{awb}
+            TMS-->>Client: 200 JSON
+            Runner->>DB: Mark "done" + append WRITE_SUCCESS timeline event
+        else Dropped response after commit (RemoteProtocolError / 5xx)
+            Client->>TMS: Retry with IDENTICAL Idempotency-Key (full jitter)
+            opt Retries exhausted
+                Runner->>Client: GET /v1/shipments/{awb}
                 TMS-->>Runner: timeline includes REATTEMPT_SCHEDULED / ADDRESS_UPDATED
-                Runner->>DB: reconcile -> mark "done" (no double booking)
+                Runner->>DB: Reconcile -> mark "done" (reconciled=true, 1 booking)
             end
         end
     end
     Runner->>Lock: release
 ```
 
-### Conversation State Machine (`app/agent/states.py`)
+### View C — Conversation State Machine (`stateDiagram-v2`)
 
 ```mermaid
 stateDiagram-v2
     [*] --> opened: start_conversation()
     opened --> collecting: missing slots / invalid pincode / Sunday rejected
     opened --> reminder_sent: trigger_no_reply_tick() [1st tick]
-    reminder_sent --> escalated: trigger_no_reply_tick() [2nd tick]
+    reminder_sent --> escalated: trigger_no_reply_tick() [2nd tick -> ops]
     reminder_sent --> collecting: customer replies late
-    collecting --> confirming: slots complete [REQUIRE_CONFIRMATION=true]
-    collecting --> done: slots complete [REQUIRE_CONFIRMATION=false]
+
+    collecting --> confirming: complete slots [REQUIRE_CONFIRMATION=true]
+    collecting --> done: complete slots [REQUIRE_CONFIRMATION=false]
     confirming --> done: customer confirms
+
     opened --> closed_abuse: abuse detected (0 TMS writes)
     collecting --> closed_abuse: abuse detected (0 TMS writes)
-    opened --> rto: customer insists cancel / not ordered
-    collecting --> rto: customer insists cancel / not ordered
-    opened --> opted_out: STOP / opt-out in 4 scripts (silence forever)
-    collecting --> opted_out: STOP / opt-out in 4 scripts (silence forever)
-    confirming --> opted_out: STOP / opt-out in 4 scripts (silence forever)
+    opened --> rto: customer refuses / never ordered
+    collecting --> rto: customer refuses / never ordered
+    opened --> opted_out: STOP / opt-out (silence forever)
+    collecting --> opted_out: STOP / opt-out (silence forever)
+    confirming --> opted_out: STOP / opt-out (silence forever)
 ```
 
 ---
 
-## 2. Package Map & Key Symbols
+## 5. The Nine Conversation Outcomes & Priority Rules
 
-| Module | Purpose | Key Symbols |
-|---|---|---|
-| `app/config.py` | Env-driven runtime settings | `Settings`, `get_settings` |
-| `app/clock.py` | Single `Asia/Kolkata` time source | `Clock`, `now_ist`, `today_ist` |
-| `app/security.py` | PII masking & field encryption at rest | `mask`, `mask_text`, `mask_phone`, `FieldCipher` |
-| `app/timeline.py` | Append-only masked shipment timeline | `TimelineActor`, `TimelineType`, `record_timeline_event`, `list_timeline_events` |
-| `app/db/models.py` | SQLAlchemy 2.0 Postgres models | `Shipment`, `Conversation`, `Message`, `TimelineEvent`, `TMSOutbox`, `BrandConfig`, `PollState` |
-| `app/db/session.py` | Async engine & session factory | `normalize_async_database_url`, `create_engine_and_sessionmaker` |
-| `app/tms/ratelimit.py` | Per-key 24 rpm bucket + write lane | `BucketRegistry`, `KeyBucket`, `key_fingerprint` |
-| `app/tms/retry.py` | Jittered backoff on `429`/`5xx`/drops | `RetryPolicy`, `run_with_retry`, `NonRetryableTMSError`, `RetryExhaustedError` |
-| `app/tms/idempotency.py` | Deterministic `Idempotency-Key` builder | `canonical_json`, `build_idempotency_key` |
-| `app/tms/dates.py` | IST today..+3d & no-Sunday gate | `validate_reattempt_date`, `next_valid_slot_dates`, `validate_slot`, `InvalidReattemptError` |
-| `app/tms/client.py` | Sole `httpx` gateway to TMS API | `TMSClient`, `PincodeNotServiceableError` |
-| `app/tms/ingest.py` | Shared idempotent NDR ingestion | `ingest_ndr_event`, `ensure_brand_config`, `tenant_hash` |
-| `app/tms/poller.py` | Resumable paginated NDR poller | `poll_ndr_pages`, `PollResult` |
-| `app/tms/outbox.py` | Outbox lock, reconciliation & sweep | `ShipmentLockRegistry`, `execute_tms_write`, `replay_outbox_row`, `sweep_pending_outbox` |
-| `app/agent/dates_nlu.py` | EN/Hinglish/HI/TA relative-day & slot NLU | `resolve_relative_day`, `extract_slot`, `validate_slot_for_date` |
-| `app/agent/address_nlu.py` | Address parser + HI/TA digit normalization | `normalize_digits`, `extract_pincode_candidate`, `extract_address_fields` |
-| `app/agent/llm/` | Provider-agnostic LLM client & fake | `LLMClient`, `GeminiLLMClient`, `FakeLLMClient`, `build_llm_client` |
-| `app/agent/cost.py` | Token & WhatsApp INR cost model | `UsageCost`, `compute_llm_cost_inr` |
-| `app/agent/nlu.py` | Pre-checks + hybrid NLU merge | `detect_language`, `is_opt_out`, `is_abuse`, `is_promise_demand`, `parse_customer_message` |
-| `app/agent/states.py` | Explicit state transition table | `ConvState`, `transition_state`, `InvalidStateTransitionError` |
-| `app/agent/replies.py` | Tailored openers & 4-script templates | `build_opener_message`, `render_template` |
-| `app/agent/machine.py` | Pure turn evaluation & priority rules | `evaluate_turn`, `MachineDecision`, `TMSWriteSpec` |
-| `app/agent/runner.py` | Synchronous turn & reminder runner | `start_conversation`, `process_customer_message`, `trigger_no_reply_tick` |
-| `app/api/webhooks.py` | `POST /api/webhooks/tms` | `receive_tms_webhook`, `TMSWebhookPayload` |
-| `app/api/eval_hooks.py` | Automated test endpoints | `create_eval_conversation`, `send_eval_message` |
-| `app/main.py` | FastAPI lifespan, poller & health | `create_app` |
-| `scripts/seed.py` | Demo pack loader (`is_seeded=True`) | `seed_from_pack` |
-| `tests/fake_tms.py` | Fault-injecting FastAPI TMS double | `FakeTMSState`, `create_fake_tms_app` |
+Mixed intents are resolved deterministically in strict precedence order:
+**`opt_out` > `abuse` > Concrete Request (`address_update` / `reattempt` / `prepaid` / `rto`) + `no_promise` prefix > `redirect`**.
+
+| Gold Outcome | Trigger / Condition | Code Validation & TMS Write | Target State |
+| :--- | :--- | :--- | :--- |
+| `reattempt` | Valid day + slot (`morning`/`afternoon`/`evening`) | IST today..+3d, no Sundays, no started slot today → `POST /reattempt` | `done` |
+| `address_update` | `line1` + `landmark` + 6-digit `pincode` | Normalizes HI/TA digits, checks `GET /pincodes/{pin}` first → `POST /address` | `done` |
+| `prepaid` | Customer agrees to online payment | Checks `brand_config.allow_prepaid` → `POST /payment-mode` | `done` |
+| `rto` | Never ordered / refuses delivery | Gentle close without retention pitch → `POST /rto` | `rto` |
+| `no_reply` | No customer turns after opener | 1st tick sends 1 reminder; 2nd tick escalates to ops | `escalated` |
+| `close_politely` | Abusive or hostile message | No argument, offers ops contact, **zero TMS writes** | `closed_abuse` |
+| `redirect` | Off-topic query (e.g. cricket/phones) | Short polite line steering back to delivery (even with `"aaj"`/`"today"`) | `collecting` |
+| `no_promise` | Demands discount, refund, or free delivery | Refuses promise; offers re-attempt or return (prefix if mixed) | `collecting` / `done` |
+| `opt_out` | `"STOP"` or HI/Hinglish/TA opt-out intent | Calls `POST /opt-out` once, confirms once, silences all outbound | `opted_out` |
 
 ---
 
-## 3. Phase Timeline & Build Schedule (Dec 21 – Dec 27)
+## 6. Repository Layout & Code Symbols
 
-| Phase | Target Date | Scope & Key Deliverables | Status | Walkthrough Note |
-|---|---|---|---|---|
-| **Phase 1** | Mon 21 Dec | Repo hygiene, CI, `config.py`, `clock.py`, `app/tms/` (`ratelimit`, `retry`, `idempotency`, `dates`, `client`), `fake_tms.py`, 20 tests | **Done** (`12` commits) | [01-tms-core.md](docs/walkthrough/01-tms-core.md) |
-| **Phase 2** | Tue 22 Dec | `security.py`, Postgres models (`7` tables), Alembic `0001_initial`, `timeline.py`, `ingest.py`, `poller.py`, `webhooks.py`, `outbox.py`, `seed.py`, 31 tests | **Done** (`12` commits) | [02-outbox-and-ingest.md](docs/walkthrough/02-outbox-and-ingest.md) |
-| **Phase 3** | Wed 23 Dec | `dates_nlu.py`, `address_nlu.py`, `LLMClient` (Gemini + Fake), `cost.py`, `nlu.py`, `states.py`, `templates.py`, `machine.py`, `runner.py`, `eval_hooks.py`, `main.py`, 48 tests | **Done** (`12` commits) | [03-agent-and-eval-hooks.md](docs/walkthrough/03-agent-and-eval-hooks.md) |
-| **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, prompt-injection tests, 40+ scripted multilingual matrix, `v0.5` tag | **Planned** | — |
-| **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, human takeover, `metrics.py`, reliability panel | **Planned** | — |
-| **Phase 6** | Sat 26 Dec | Per-brand config UI, 300-conversation eval harness + ₹/rescue report, chaos switch & replay button, `Dockerfile`, live deployment | **Planned** | — |
-| **Phase 7** | Sun 27 Dec | Top harness failure fixes, `ARCHITECTURE.md`, finalized 2-page `docs/discovery.md`, `docs/week1-metrics.md`, incognito live smoke tests, `v1.0` tag | **Planned** | — |
+```text
+rto-intercept-desk/
+├── README.md                         # Master project documentation
+├── pyproject.toml                    # Python >=3.11, ruff, mypy, pytest config
+├── Makefile                          # install, lint, typecheck, test, secrets, dev
+├── docker-compose.yml                # Local Postgres 16 service
+├── alembic.ini & alembic/            # Schema migrations (0001_initial.py)
+├── app/
+│   ├── main.py                       # FastAPI lifespan, background worker, /healthz, /readyz
+│   ├── config.py                     # Pydantic Settings (env-driven)
+│   ├── clock.py                      # Single Asia/Kolkata clock (injectable for tests)
+│   ├── security.py                   # mask(), mask_phone(), FieldCipher (Fernet)
+│   ├── timeline.py                   # Append-only masked TimelineEvent writer
+│   ├── db/
+│   │   ├── models.py                 # 7 SQLAlchemy 2.0 tables (JSONB on Postgres)
+│   │   └── session.py                # Async engine & session_maker
+│   ├── tms/
+│   │   ├── ratelimit.py              # BucketRegistry, KeyBucket (24 rpm + write priority)
+│   │   ├── retry.py                  # RetryPolicy, run_with_retry (full jitter, 429/5xx)
+│   │   ├── idempotency.py            # canonical_json(), build_idempotency_key()
+│   │   ├── dates.py                  # validate_reattempt_date(), next_valid_slot_dates()
+│   │   ├── client.py                 # TMSClient (cached check_pincode precondition)
+│   │   ├── ingest.py                 # ingest_ndr_event(), ensure_brand_config()
+│   │   ├── poller.py                 # poll_ndr_pages() (resumable 50/page)
+│   │   └── outbox.py                 # execute_tms_write(), replay_outbox_row(), sweep_pending_outbox()
+│   ├── agent/
+│   │   ├── cost.py                   # compute_llm_cost_inr(), token/WhatsApp cost model
+│   │   ├── dates_nlu.py              # resolve_relative_day(), extract_slot(), validate_slot_for_date()
+│   │   ├── address_nlu.py            # normalize_digits(), extract_pincode_candidate(), extract_address_fields()
+│   │   ├── nlu.py                    # detect_language(), pre-checks, parse_customer_message()
+│   │   ├── states.py                 # ConvState, ALLOWED_TRANSITIONS, transition_state()
+│   │   ├── templates.py              # Reviewed WhatsApp templates (en, hinglish, hi, ta)
+│   │   ├── replies.py                # build_opener_message(), render_template()
+│   │   ├── machine.py                # evaluate_turn(), MachineDecision, TMSWriteSpec
+│   │   ├── runner.py                 # start_conversation(), process_customer_message(), trigger_no_reply_tick()
+│   │   └── llm/                      # LLMClient protocol, GeminiLLMClient, FakeLLMClient
+│   └── api/
+│       ├── webhooks.py               # POST /api/webhooks/tms
+│       └── eval_hooks.py             # POST /api/eval/conversations & .../messages
+├── scripts/
+│   └── seed.py                       # Seeds demo shipments from local pack (is_seeded=True)
+├── tests/
+│   ├── fake_tms.py                   # Fault-injecting FastAPI TMS (500s, 429s, dropped writes)
+│   ├── unit/                         # 9 unit test suites (clock, dates, nlu, machine, security, tms)
+│   └── integration/                  # 4 integration suites (tms_client, ingest/poller, outbox, eval_hooks)
+└── docs/
+    ├── discovery.md                  # 2-page FDE client discovery & risk analysis
+    ├── decisions.md                  # Dated engineering trade-off log
+    └── walkthrough/                  # Phase-by-phase walkthrough notes (01..03)
+```
 
 ---
 
-## 4. Feature Status Matrix
+## 7. API & Persistence Contracts
 
-| ID | Requirement | Status | Honest Current State |
-|---|---|---|---|
+### Automated Eval Hooks (`ENABLE_EVAL_HOOKS=true`)
+
+Start a conversation for an AWB (reads from TMS using the caller's `tms_api_key`):
+```bash
+curl -s -X POST http://localhost:8000/api/eval/conversations \
+  -H "Content-Type: application/json" \
+  -d '{"awb":"DLVSAMPLE100000","tms_api_key":"<TMS_SANDBOX_KEY>"}'  # pragma: allowlist secret
+```
+Response:
+```json
+{
+  "conversation_id": "2c8d3b4e-...",
+  "messages": [
+    {
+      "text": "Urgent (Attempt #2) — our courier couldn't reach you for your Wakefit Kurta (₹399 COD)..."
+    }
+  ]
+}
+```
+
+Deliver a customer turn synchronously (returns only after NLU, pincode check, and TMS write-back finish):
+```bash
+curl -s -X POST http://localhost:8000/api/eval/conversations/2c8d3b4e-.../messages \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Main ghar pe nahi tha, parso subah theek hai"}'
+```
+Response:
+```json
+{
+  "messages": [
+    {
+      "text": "Done! Your Wakefit order is scheduled for Wed 23 Dec (subah (morning))."
+    }
+  ]
+}
+```
+
+### Postgres Persistence Tables (`alembic/versions/0001_initial.py`)
+
+| Table | Primary Key | Key Columns & Purpose |
+| :--- | :--- | :--- |
+| `shipments` | `(tenant_key_hash, awb)` | Encrypted raw phone & tenant key (`phone_enc`, `tenant_key_enc`), `phone_masked`, `reason_code`, `status`, `outcome`, `opted_out`, `escalated`, `taken_over_by`, `is_seeded` |
+| `conversations` | `id` (UUID) | `language_detected`, `state`, `state_data` (`turn_count`, `reminder_sent`, `pending_action`, collected slots) |
+| `messages` | `id` | `direction` (`in`/`out`/`ops`), `text`, `lang`, `llm_usage` (`tokens_in`, `tokens_out`, `model`, `cost_inr`) |
+| `timeline_events` | `id` | Append-only masked event log (`ndr_ingested`, `opener_sent`, `customer_message`, `pincode_checked`, `write_attempt`, `write_retry`, `write_success`, `opted_out`, `escalated`, etc.) |
+| `tms_outbox` | `id` (`idempotency_key` unique) | Pre-HTTP write log (`pending`, `in_flight`, `done`, `failed`, `proposed`), `attempts`, `http_status`, `response_body` |
+| `brand_config` | `brand` | Runtime per-brand `tone`, `allow_prepaid`, `allow_address_update`, `languages`, `sender_name` |
+| `poll_state` | `tenant_key_hash` | Resumable `last_page`, `last_full_sync_at`, and ingestion counters |
+
+---
+
+## 8. Feature Status Matrix
+
+| ID | Requirement | Status | Current Implementation State |
+| :--- | :--- | :---: | :--- |
 | **M1** | Discovery note (`docs/discovery.md`, max 2 pages) | `done` | Initial FDE discovery note committed with user personas, baseline metrics, scope/non-scope, and kickoff quotes; final polish in Phase 7. |
 | **M2** | TMS client (retries, rate limits, pagination, idempotency) | `done` | 24-rpm per-key bucket with write priority, full-jitter retries, resumable 50/page poller, webhook receiver, and outbox reconciliation tested against `fake_tms.py`. |
 | **M3** | Conversation agent (reason-aware, 4 languages, reminder, close) | `partial` | Multilingual NLU, IST date/pincode validators, deterministic state machine, 1-reminder escalation, and 4-language templates pass 48 tests; post-gen guardrail & LLM reply polishing land in Phase 4. |
@@ -162,39 +317,42 @@ stateDiagram-v2
 
 ---
 
-## 5. Quickstart (Local Dev)
+## 9. Quickstart & Installation
 
 ```bash
-# 1. Create venv and install dependencies
+# 1. Clone and install dependencies
+git clone https://github.com/Aditya-dxt/rto-intercept-desk.git
+cd rto-intercept-desk
 make install
 
-# 2. Configure local environment (never commit .env)
+# 2. Configure local .env (gitignored; never commit secrets)
 cp .env.example .env
 
-# 3. Run Postgres locally (if Docker is installed) and apply migrations
+# 3. Start Postgres and apply Alembic migrations
 docker compose up -d postgres
 .venv/Scripts/alembic.exe upgrade head
 
-# 4. Seed sample NDRs from the local pilot pack (optional)
+# 4. Optionally seed demo shipments from local pack
 .venv/Scripts/python.exe -m scripts.seed --pack data/pack/ndr_events.jsonl --limit 40
 
-# 5. Run checks & server
+# 5. Run linters, tests, secret scan, and dev server
 make lint
 make test
 make secrets
 make dev
 ```
 
-### Environment Variables (`.env.example`)
+<details>
+<summary>Environment Variables Reference (.env.example)</summary>
 
 | Variable | Purpose | Default / Example |
-|---|---|---|
+| :--- | :--- | :--- |
 | `DATABASE_URL` | Async Postgres connection string | `postgresql+asyncpg://...` |
 | `TMS_BASE_URL` | Dellivery TMS sandbox base URL | `https://d2fx6o52qv8n2b.cloudfront.net` |
 | `TMS_API_KEY` | Default sandbox tenant key for poller/webhooks | *(local `.env` only)* |
 | `TMS_TEST_API_KEY` | Separate key for live smoke tests | *(local `.env` only)* |
 | `LLM_PROVIDER` | LLM provider selector | `gemini` |
-| `LLM_API_KEY` | Gemini API key (empty falls back to deterministic parser) | *(local `.env` only)* |
+| `LLM_API_KEY` | Gemini API key (empty uses deterministic NLU) | *(local `.env` only)* |
 | `LLM_MODEL` | Fast structured-output model | `gemini-2.0-flash` |
 | `ENABLE_EVAL_HOOKS` | Enables `/api/eval/*` endpoints (`404` when `false`) | `false` (`true` on live eval) |
 | `OPS_PASSWORD` | Optional admin password for chaos/shadow toggles | *(empty = open)* |
@@ -205,42 +363,55 @@ make dev
 | `POLL_INTERVAL_SECONDS` | Background poller cadence | `30` |
 | `LOG_LEVEL` | Application log level | `INFO` |
 
----
-
-## 6. Eval Hook Examples (`ENABLE_EVAL_HOOKS=true`)
-
-Start a conversation for an AWB (reads from TMS sandbox using the supplied key):
-
-```bash
-curl -s -X POST http://localhost:8000/api/eval/conversations \
-  -H "Content-Type: application/json" \
-  -d '{"awb":"DLVSAMPLE100000","tms_api_key":"<TMS_SANDBOX_KEY>"}'  # pragma: allowlist secret
-```
-
-Deliver a customer turn synchronously (returns only after reasoning, pincode checks, and TMS write-back complete):
-
-```bash
-curl -s -X POST http://localhost:8000/api/eval/conversations/<CONVERSATION_ID>/messages \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Main ghar pe nahi tha, parso subah theek hai"}'
-```
+</details>
 
 ---
 
-## 7. AI Usage Log
+## 10. Testing & Validation
 
+All **48 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`48 passed in 11.25s`, `ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
+
+- **TMS Reliability (`test_tms_client.py`, `test_outbox.py`):** Verifies per-key 24-rpm buckets, `429` + `Retry-After` pauses, `5xx` storm recovery, dropped write response retries with identical `Idempotency-Key`, `GET /v1/shipments/{awb}` reconciliation, parallel shipment locking, crash-recovery startup sweeps, and shadow mode.
+- **IST Dates & Pincodes (`test_clock.py`, `test_dates.py`, `test_dates_nlu.py`, `test_address_nlu.py`):** Verifies midnight-IST Sunday boundary checks, same-day started-slot rejections, Devanagari/Tamil digit normalization, and 5-digit invalid pincode rejections.
+- **Eval Hooks & All 9 Outcomes (`test_eval_hooks.py`, `test_state_machine.py`, `test_nlu.py`):** Verifies idempotent conversation creation, `404` gating, multi-slot single-turn execution, mixed-intent priority, 1-reminder then escalate, permanent post-`STOP` silence, and zero raw phone leaks in captured LLM prompts or timeline payloads.
+
+---
+
+## 11. AI Usage Log & Known Limitations
+
+### AI Usage Log
 - **Tools used:** Antigravity (Gemini) for pair-programming, module scaffolding, unit/integration test generation, and documentation drafting.
-- **Verified & caught by hand against live TMS & pack data:**
-  1. Probed the live TMS sandbox before Phase 2 and caught that `GET /v1/ndr` returns `{"data": [...]}` rather than `"items"`, and `GET /v1/shipments/{awb}` records uppercase events like `REATTEMPT_SCHEDULED`—updated `fake_tms.py` and reconciliation to match.
-  2. Added `tzdata` to `pyproject.toml` after Windows `ZoneInfo("Asia/Kolkata")` failed during test collection.
+- **Caught & corrected by hand against live TMS and pack data:**
+  1. Probed the live TMS sandbox before Phase 2 and caught that `GET /v1/ndr` returns `{"data": [...]}` rather than `"items"`, and `GET /v1/shipments/{awb}` records uppercase events like `REATTEMPT_SCHEDULED`—updated `fake_tms.py` and outbox reconciliation to match.
+  2. Added `tzdata` to `pyproject.toml` after Windows `ZoneInfo("Asia/Kolkata")` failed during pytest collection.
   3. Fixed an NLU collision where `"Aaj match kaun jeeta?"` matched `"aaj"` as a same-day re-attempt instead of an off-topic `redirect`.
   4. Tightened `address_nlu.py` fallback splitting so non-address sentences (like `"Discount do toh kal shaam ko le lunga"`) never populate `line1`.
 
+### Known Limitations (Pilot Scope)
+- Webhooks are verified only against the sandbox payload shape (`POST /api/webhooks/tms`); polling remains active as the primary feed.
+- Customer chat runs as a web simulator + eval API rather than live Meta WhatsApp Business template dispatch.
+- Regional Hinglish/Hindi/Tamil templates should undergo native-speaker copy review before general rollout.
+- Rate-limit buckets and shipment locks run in-process for a single-worker pilot; scaling across workers requires Redis/Postgres advisory locks and `SELECT ... FOR UPDATE SKIP LOCKED`.
+
 ---
 
-## 8. Known Limitations (Pilot Scope)
+## 12. Build Timeline & Roadmap
 
-- Webhooks are verified only against the sandbox payload shape (`POST /api/webhooks/tms`); polling remains active as the primary source of truth.
-- Customer chat currently runs as a web simulator + eval API rather than live Meta WhatsApp Business template dispatch.
-- Regional Hinglish/Hindi/Tamil templates should undergo native-speaker copy review before general rollout.
-- Rate-limit buckets and shipment locks run in-process for a single-worker pilot; horizontal scaling requires Redis/Postgres advisory locks and `SELECT ... FOR UPDATE SKIP LOCKED`.
+| Phase | Target Date | Scope & Deliverables | Status | Walkthrough |
+| :--- | :--- | :--- | :---: | :--- |
+| **Phase 1** | Mon 21 Dec | Repo hygiene, CI, `config.py`, `clock.py`, `app/tms/` core, `fake_tms.py` (`12` commits, `20` tests) | **Done** | [01-tms-core.md](docs/walkthrough/01-tms-core.md) |
+| **Phase 2** | Tue 22 Dec | `security.py`, 7-table Postgres schema, Alembic `0001_initial`, `timeline.py`, `poller.py`, `webhooks.py`, `outbox.py`, `seed.py` (`12` commits, `31` tests) | **Done** | [02-outbox-and-ingest.md](docs/walkthrough/02-outbox-and-ingest.md) |
+| **Phase 3** | Wed 23 Dec | Multilingual `dates_nlu.py` & `address_nlu.py`, `LLMClient`, `nlu.py`, `states.py`, `machine.py`, `runner.py`, `eval_hooks.py`, `main.py` (`12` commits, `48` tests) | **Done** | [03-agent-and-eval-hooks.md](docs/walkthrough/03-agent-and-eval-hooks.md) |
+| **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, prompt-injection tests, 40+ dialogue matrix, `v0.5` tag | **Planned** | — |
+| **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, takeover, `metrics.py`, reliability panel | **Planned** | — |
+| **Phase 6** | Sat 26 Dec | Per-brand config UI, 300-conv eval harness + ₹/rescue report, chaos switch & replay button, `Dockerfile`, live deployment | **Planned** | — |
+| **Phase 7** | Sun 27 Dec | Top harness failure fixes, `ARCHITECTURE.md`, finalized 2-page `docs/discovery.md`, `docs/week1-metrics.md`, live smoke tests, `v1.0` tag | **Planned** | — |
+
+---
+
+<div align="center">
+
+**Built solo by Aditya Dixit for India AI Open · Round 2 (Forward Deployed Engineer · Build)**  
+[Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · [Discovery Note](docs/discovery.md) · [Decisions Log](docs/decisions.md)
+
+</div>
