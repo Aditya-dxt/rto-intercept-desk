@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from app.agent.dates_nlu import extract_slot, resolve_relative_day, validate_slot_for_date
 from app.clock import Clock
@@ -6,7 +6,7 @@ from app.clock import Clock
 
 def _mon_afternoon_clock() -> Clock:
     # Mon 21 Dec 2026, 14:30 IST (09:00 UTC)
-    return Clock(now_fn=lambda: datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc))
+    return Clock(now_fn=lambda: datetime(2026, 12, 21, 9, 0, tzinfo=UTC))
 
 
 def test_resolve_relative_day_across_all_four_languages() -> None:
@@ -34,7 +34,7 @@ def test_resolve_relative_day_across_all_four_languages() -> None:
 
 def test_rejects_sunday_and_out_of_window_with_suggestions() -> None:
     # Fri 25 Dec 2026, 12:00 IST -> Sun 27 Dec is +2 days, must reject.
-    clk = Clock(now_fn=lambda: datetime(2026, 12, 25, 6, 30, tzinfo=timezone.utc))
+    clk = Clock(now_fn=lambda: datetime(2026, 12, 25, 6, 30, tzinfo=UTC))
     res = resolve_relative_day("Sunday morning please", clock=clk)
     assert res.valid is False
     assert res.error_reason == "sunday"
