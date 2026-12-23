@@ -29,3 +29,9 @@
 - **Options:** Require a running Postgres container for every `pytest` run vs. use `JSON().with_variant(JSONB, "postgresql")` and `sqlite+aiosqlite:///:memory:` in test fixtures while keeping `asyncpg` + Postgres migrations in production.
 - **Choice:** `JSONB_VARIANT` with in-memory `aiosqlite` in `dev` test dependencies only.
 - **Cost:** Dialect differences (e.g., Postgres-specific JSON operators) must be avoided or explicitly tested against live Postgres before deployment.
+
+## 2026-12-23 — `REQUIRE_CONFIRMATION_IN_EVAL=false` policy for automated eval hooks
+- **Context:** Automated tests may send a single complete instruction (e.g. `"kal subah, 400001 ke paas, flat 12..."`) expecting the TMS write immediately, while multi-turn dialogues may send a second `"Yes, correct"` turn.
+- **Options:** Always require a `"confirming"` round-trip vs. execute immediately when all slots are complete and valid under `REQUIRE_CONFIRMATION_IN_EVAL=false`, and acknowledge follow-up confirmations in terminal `done` without re-writing.
+- **Choice:** Configurable via `REQUIRE_CONFIRMATION_IN_EVAL` (default `false` for eval hooks, `true` optional for interactive chat).
+- **Cost:** If an eval customer changes their mind on turn 2 after already giving a complete instruction on turn 1, a superseding action would be needed; documented and controlled via one flag.
