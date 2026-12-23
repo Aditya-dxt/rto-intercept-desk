@@ -326,10 +326,35 @@ async def parse_customer_message(
 
     has_prepaid = any(t in lower for t in _PREPAID_TERMS)
     has_rto = any(t in lower for t in _RTO_TERMS)
-    has_reattempt = bool(date_res.resolved_date is not None or raw_slot is not None)
-    off_topic = (
-        any(t in lower for t in _OFF_TOPIC_TERMS)
-        and not (has_addr_signal or has_prepaid or has_rto or has_reattempt or promise_demand)
+    has_delivery_verb = any(
+        t in lower
+        for t in (
+            "deliver",
+            "delivery",
+            "reschedule",
+            "schedule",
+            "bhej",
+            "bhejo",
+            "aao",
+            "aa jao",
+            "tomorrow",
+            "parso",
+            "parson",
+            "कल",
+            "परसों",
+            "நாளை",
+            "भेज",
+            "வாருங்கள்",
+            "அனுப்புங்கள்",
+        )
+    )
+    off_topic = any(t in lower for t in _OFF_TOPIC_TERMS) and not (
+        has_addr_signal or has_prepaid or has_rto or raw_slot is not None or has_delivery_verb
+    )
+    if off_topic:
+        date_res = resolve_relative_day("", clock=clock)
+    has_reattempt = bool(
+        not off_topic and (date_res.resolved_date is not None or raw_slot is not None)
     )
 
     intent = "unknown"

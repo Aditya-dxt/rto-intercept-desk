@@ -59,3 +59,20 @@ async def test_prompt_pii_masked_when_llm_called() -> None:
     # Even if deterministic caught off-topic or LLM was called, raw phone never appears
     for call in fake.captured_prompts:
         assert "9876543210" not in str(call)
+
+
+async def test_off_topic_with_today_routes_to_redirect_not_reattempt() -> None:
+    for msg in (
+        "Aaj match kaun jeeta?",
+        "What is the cricket score today?",
+        "இன்று மேட்ச் யார் ஜெயித்தார்?",
+    ):
+        parsed = await parse_customer_message(
+            msg,
+            reason_code="CUSTOMER_NOT_REACHABLE",
+            current_state="opened",
+            preferred_language=None,
+            clock=_clk(),
+        )
+        assert parsed.intent == "redirect", msg
+        assert parsed.off_topic is True

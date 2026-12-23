@@ -120,13 +120,15 @@ def evaluate_turn(
         )
 
     # Merge any newly extracted slots into state_data.
-    if nlu.line1:
-        data["line1"] = nlu.line1
-    if nlu.landmark:
-        data["landmark"] = nlu.landmark
-    if nlu.pincode:
-        data["pincode"] = nlu.pincode
-        data["pincode_shape_valid"] = nlu.pincode_shape_valid
+    collecting_address = bool(data.get("line1") or data.get("landmark") or data.get("pincode"))
+    if nlu.intent == "address_update" or collecting_address:
+        if nlu.line1:
+            data["line1"] = nlu.line1
+        if nlu.landmark:
+            data["landmark"] = nlu.landmark
+        if nlu.pincode:
+            data["pincode"] = nlu.pincode
+            data["pincode_shape_valid"] = nlu.pincode_shape_valid
     if nlu.date_res is not None and nlu.date_res.valid and nlu.date_res.resolved_date:
         data["date"] = nlu.date_res.resolved_date.isoformat()
     if nlu.slot_res is not None and nlu.slot_res.valid and nlu.slot_res.slot:

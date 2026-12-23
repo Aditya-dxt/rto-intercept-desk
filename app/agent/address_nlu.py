@@ -93,11 +93,21 @@ def extract_address_fields(text: str) -> AddressExtraction:
         stripped = pat.sub("", stripped)
 
     m_house = _HOUSE_LINE_RE.search(stripped)
+    has_addr_cue = bool(
+        pincode is not None
+        or landmark is not None
+        or re.search(
+            r"\b(?:address|flat|house|plot|sector|lane|street|road|colony|nagar|apt|apartments)\b"
+            r"|पता|मुகவரி|முகவரி",
+            normalized,
+            re.IGNORECASE,
+        )
+    )
     if m_house:
         candidate_line = _clean_segment(m_house.group(1))
         if len(candidate_line) >= 5:
             line1 = candidate_line
-    else:
+    elif has_addr_cue:
         parts = [_clean_segment(p) for p in stripped.split(",")]
         parts = [p for p in parts if len(p) >= 4 and not p.isdigit()]
         if parts:

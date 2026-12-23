@@ -25,7 +25,9 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "close_politely": "I'm sorry for the frustration. I'll close this chat now — our support team can assist you if needed.",  # noqa: E501
         "opt_out_confirmed": "You have been opted out and won't receive further messages from us.",
         "reminder": "Quick reminder about your {brand} order (₹{cod_amount}): reply with a delivery slot or updated address so we can deliver it before return.",  # noqa: E501
-        "escalated": "Thanks — passing this to our delivery ops team so they can assist you directly.",
+        "escalated": (
+            "Thanks — passing this to our delivery ops team so they can assist you directly."
+        ),
         "terminal_ack": "Your request for this shipment is already recorded. Have a good day!",
         "brand_action_disabled": "That option isn't enabled for {brand}. Would you like to schedule a re-attempt slot instead?",  # noqa: E501
         "clarify": "Could you please share when you're available (day + morning/afternoon/evening) or confirm if you want us to return the order?",  # noqa: E501
