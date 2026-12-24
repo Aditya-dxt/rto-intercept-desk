@@ -318,8 +318,8 @@ async def replay_outbox_row(
         api_key = (
             cipher.decrypt(shipment.tenant_key_enc)
             if shipment is not None and shipment.tenant_key_enc
-            else fallback_api_key
-        )
+            else ""
+        ) or fallback_api_key
         if not api_key:
             raise ValueError("Missing tenant API key for outbox replay")
         awb = row.awb
@@ -382,8 +382,8 @@ async def sweep_pending_outbox(
             api_key = (
                 cipher.decrypt(shipment.tenant_key_enc)
                 if shipment is not None and shipment.tenant_key_enc
-                else fallback_api_key
-            )
+                else ""
+            ) or fallback_api_key
         if not api_key:
             continue
         await execute_tms_write(

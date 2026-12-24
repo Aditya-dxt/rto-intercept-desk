@@ -40,6 +40,7 @@ async def test_ops_queue_takeover_simulator_metrics_and_brand_config() -> None:
     app = create_app(
         settings=Settings(
             tms_api_key="ops-key",  # pragma: allowlist secret
+            app_encryption_key="test-ops",  # pragma: allowlist secret
             enable_eval_hooks=True,
             require_confirmation_in_eval=False,
         ),
