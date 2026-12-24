@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
+from app.agent.guardrails import check_outgoing_reply, enforce_reply_guardrail
+from app.agent.llm.base import LLMClient
+from app.agent.llm.fake import FakeLLMClient
 from app.agent.templates import TEMPLATES, slot_label
+from app.security import mask, mask_text
 
 
 def _first_item_name(items: list[dict[str, Any]]) -> str:
@@ -153,3 +158,83 @@ def render_template(lang: str, key: str, **kwargs: Any) -> str:
     if "slot" in params and params["slot"]:
         params["slot"] = slot_label(lang, str(params["slot"]))
     return tmpl.format(**params)
+
+
+@dataclass(frozen=True)
+class SafeReplyResult:
+    text: str
+    guardrail_blocked: bool = False
+    block_reason: str | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    model: str = "template"
+    cost_inr: float = 0.0
+
+
+async def compose_safe_reply(
+    llm_client: LLMClient | None,
+    *,
+    instruction: str,
+    language: str,
+    brand: str,
+    tone: str,
+    fallback_text: str,
+    masked_context: dict[str, Any],
+) -> SafeReplyResult:
+    """Use LLM reply composer when active; fallback to reviewed template on 2nd rejection."""
+    safe_fallback = mask_text(fallback_text)
+    if llm_client is None or isinstance(llm_client, FakeLLMClient):
+        final_text, blocked, reason = enforce_reply_guardrail(safe_fallback, safe_fallback)
+        return SafeReplyResult(
+            text=final_text,
+            guardrail_blocked=blocked,
+            block_reason=reason,
+            model="fake-llm" if isinstance(llm_client, FakeLLMClient) else "template",
+        )
+
+    total_in = 0
+    total_out = 0
+    total_cost = 0.0
+    model = "template"
+    last_reason: str | None = None
+
+    for _attempt in range(2):
+        try:
+            out = await llm_client.compose_reply(
+                instruction=instruction,
+                language=language,
+                brand=brand,
+                tone=tone,
+                fallback_text=safe_fallback,
+                masked_context=mask(masked_context),
+            )
+            total_in += out.tokens_in
+            total_out += out.tokens_out
+            total_cost += out.cost_inr
+            model = out.model
+            candidate = mask_text(out.text)
+            res = check_outgoing_reply(candidate)
+            if res.safe:
+                return SafeReplyResult(
+                    text=candidate,
+                    guardrail_blocked=False,
+                    tokens_in=total_in,
+                    tokens_out=total_out,
+                    model=model,
+                    cost_inr=total_cost,
+                )
+            last_reason = res.reason
+        except Exception:
+            last_reason = "llm_error"
+            break
+
+    final_text, _, _ = enforce_reply_guardrail(safe_fallback, safe_fallback)
+    return SafeReplyResult(
+        text=final_text,
+        guardrail_blocked=True,
+        block_reason=last_reason or "guardrail_rejected",
+        tokens_in=total_in,
+        tokens_out=total_out,
+        model=model,
+        cost_inr=total_cost,
+    )

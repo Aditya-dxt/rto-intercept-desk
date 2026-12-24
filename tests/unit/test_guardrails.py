@@ -1,4 +1,6 @@
 from app.agent.guardrails import check_outgoing_reply, enforce_reply_guardrail
+from app.agent.llm.base import LLMParseOutput, LLMReplyOutput
+from app.agent.replies import compose_safe_reply
 from app.agent.templates import TEMPLATES
 
 
@@ -37,3 +39,34 @@ def test_blocks_promises_in_all_four_languages_plus_pii_and_leaks() -> None:
         assert blocked is True, f"Expected block for: {msg}"
         assert reason is not None
         assert final_text == fallback
+
+
+class _PromisingLLM:
+    async def parse_turn(self, **_kwargs):  # type: ignore[no-untyped-def]
+        return LLMParseOutput()
+
+    async def compose_reply(self, **_kwargs):  # type: ignore[no-untyped-def]
+        return LLMReplyOutput(
+            text="Sure! We will give you a 20% off discount and full refund.",
+            tokens_in=50,
+            tokens_out=20,
+            model="gemini-2.0-flash",
+            cost_inr=0.001,
+        )
+
+
+async def test_compose_safe_reply_falls_back_after_two_guardrail_rejections() -> None:
+    fb = TEMPLATES["en"]["no_promise"]
+    res = await compose_safe_reply(
+        _PromisingLLM(),
+        instruction="refuse discount",
+        language="en",
+        brand="boAt",
+        tone="casual",
+        fallback_text=fb,
+        masked_context={"phone": "9876543210"},
+    )
+    assert res.guardrail_blocked is True
+    assert res.text == fb
+    assert res.tokens_in == 100
+

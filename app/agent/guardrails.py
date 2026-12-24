@@ -89,7 +89,9 @@ def check_outgoing_reply(text: str) -> GuardrailResult:
     return GuardrailResult(safe=True)
 
 
-def enforce_reply_guardrail(candidate_text: str, fallback_text: str) -> tuple[str, bool, str | None]:
+def enforce_reply_guardrail(
+    candidate_text: str, fallback_text: str
+) -> tuple[str, bool, str | None]:
     """Validate candidate reply; swap to reviewed fallback template on any violation."""
     res = check_outgoing_reply(candidate_text)
     if res.safe:
