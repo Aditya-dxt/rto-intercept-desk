@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #f6f3ec;
+    color: #1a1916;
+    font-family: "Instrument Sans", "Noto Sans Devanagari", "Noto Sans Tamil", system-ui, sans-serif;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #c84b11;
+    outline-offset: 2px;
+  }
+}
+
+.chat-lang {
+  font-family: "Instrument Sans", "Noto Sans Devanagari", "Noto Sans Tamil", system-ui, sans-serif;
+}
