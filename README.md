@@ -8,7 +8,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_%2B_SQLAlchemy_2.0-009688.svg)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_%2B_Alembic-336791.svg)](https://www.postgresql.org/)
-[![Tests: 48 Passing](https://img.shields.io/badge/Tests-48_Passing-brightgreen.svg)](#10-testing--validation)
+[![Tests: 99 Passing](https://img.shields.io/badge/Tests-99_Passing-brightgreen.svg)](#10-testing--validation)
 [![Track: India AI Open R2](https://img.shields.io/badge/India_AI_Open-Round_2_FDE-orange.svg)](#12-build-timeline--roadmap)
 
 **Solo FDE Build by Aditya Dixit** · [GitHub Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · `main` branch
@@ -224,8 +224,9 @@ rto-intercept-desk/
 │   │   ├── address_nlu.py            # normalize_digits(), extract_pincode_candidate(), extract_address_fields()
 │   │   ├── nlu.py                    # detect_language(), pre-checks, parse_customer_message()
 │   │   ├── states.py                 # ConvState, ALLOWED_TRANSITIONS, transition_state()
+│   │   ├── guardrails.py             # check_outgoing_reply(), enforce_reply_guardrail()
 │   │   ├── templates.py              # Reviewed WhatsApp templates (en, hinglish, hi, ta)
-│   │   ├── replies.py                # build_opener_message(), render_template()
+│   │   ├── replies.py                # build_opener_message(), compose_safe_reply(), render_template()
 │   │   ├── machine.py                # evaluate_turn(), MachineDecision, TMSWriteSpec
 │   │   ├── runner.py                 # start_conversation(), process_customer_message(), trigger_no_reply_tick()
 │   │   └── llm/                      # LLMClient protocol, GeminiLLMClient, FakeLLMClient
@@ -305,10 +306,10 @@ Response:
 | :--- | :--- | :---: | :--- |
 | **M1** | Discovery note (`docs/discovery.md`, max 2 pages) | `done` | Initial FDE discovery note committed with user personas, baseline metrics, scope/non-scope, and kickoff quotes; final polish in Phase 7. |
 | **M2** | TMS client (retries, rate limits, pagination, idempotency) | `done` | 24-rpm per-key bucket with write priority, full-jitter retries, resumable 50/page poller, webhook receiver, and outbox reconciliation tested against `fake_tms.py`. |
-| **M3** | Conversation agent (reason-aware, 4 languages, reminder, close) | `partial` | Multilingual NLU, IST date/pincode validators, deterministic state machine, 1-reminder escalation, and 4-language templates pass 48 tests; post-gen guardrail & LLM reply polishing land in Phase 4. |
+| **M3** | Conversation agent (reason-aware, 4 languages, reminder, close) | `done` | Multilingual NLU, IST date/pincode validators, state machine, 1-reminder escalation, safe LLM reply composer, and 4-language templates pass 45 matrix dialogues. |
 | **M4** | Write-back & per-shipment timeline | `done` | All 5 TMS writes route through `tms_outbox` with deterministic `Idempotency-Key` and masked append-only `timeline_events`. |
 | **M5** | Ops console (filters, chat, takeover, metrics) | `not done` | Scheduled for Phase 5 (`console/` React + Vite UI, SSE queue, human takeover, `metrics.py`, reliability panel). |
-| **M6** | Safety (PII masking, no false promises, `STOP` opt-out) | `partial` | `mask()`, `FieldCipher`, and pre-LLM `STOP`/abuse detection work across 4 scripts; post-generation no-promise filter and injection test suite land in Phase 4. |
+| **M6** | Safety (PII masking, no false promises, `STOP` opt-out) | `done` | `mask()`, `PIIMaskingFilter`, post-generation no-promise guardrail (`guardrails.py`), prompt-injection tests, and permanent outbound `STOP` blocking verified. |
 | **G1** | 300-conversation eval harness & ₹/rescued shipment | `partial` | Token-to-INR cost model (`app/agent/cost.py`) is implemented; full 300-conversation harness script lands in Phase 6. |
 | **G2** | Per-brand config (tone, allowed actions, languages) | `partial` | `brand_config` table and runtime enforcement in `evaluate_turn` / `build_opener_message` are live; Ops Console editor lands in Phase 5/6. |
 | **B1** | Pincode serviceability check | `done` | `TMSClient.check_pincode` queries `GET /v1/pincodes/{pincode}` with a 5-min TTL cache and acts as a hard precondition inside `update_address`. |
@@ -369,7 +370,7 @@ make dev
 
 ## 10. Testing & Validation
 
-All **48 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`48 passed in 11.25s`, `ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
+All **99 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`99 passed in 24.05s`, `ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
 
 - **TMS Reliability (`test_tms_client.py`, `test_outbox.py`):** Verifies per-key 24-rpm buckets, `429` + `Retry-After` pauses, `5xx` storm recovery, dropped write response retries with identical `Idempotency-Key`, `GET /v1/shipments/{awb}` reconciliation, parallel shipment locking, crash-recovery startup sweeps, and shadow mode.
 - **IST Dates & Pincodes (`test_clock.py`, `test_dates.py`, `test_dates_nlu.py`, `test_address_nlu.py`):** Verifies midnight-IST Sunday boundary checks, same-day started-slot rejections, Devanagari/Tamil digit normalization, and 5-digit invalid pincode rejections.
@@ -402,7 +403,7 @@ All **48 unit and integration tests** run deterministically against `FakeLLMClie
 | **Phase 1** | Mon 21 Dec | Repo hygiene, CI, `config.py`, `clock.py`, `app/tms/` core, `fake_tms.py` (`12` commits, `20` tests) | **Done** | [01-tms-core.md](docs/walkthrough/01-tms-core.md) |
 | **Phase 2** | Tue 22 Dec | `security.py`, 7-table Postgres schema, Alembic `0001_initial`, `timeline.py`, `poller.py`, `webhooks.py`, `outbox.py`, `seed.py` (`12` commits, `31` tests) | **Done** | [02-outbox-and-ingest.md](docs/walkthrough/02-outbox-and-ingest.md) |
 | **Phase 3** | Wed 23 Dec | Multilingual `dates_nlu.py` & `address_nlu.py`, `LLMClient`, `nlu.py`, `states.py`, `machine.py`, `runner.py`, `eval_hooks.py`, `main.py` (`12` commits, `48` tests) | **Done** | [03-agent-and-eval-hooks.md](docs/walkthrough/03-agent-and-eval-hooks.md) |
-| **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, prompt-injection tests, 40+ dialogue matrix, `v0.5` tag | **Planned** | — |
+| **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, log PII filter, prompt-injection tests, 45-dialogue matrix (`99` tests), `v0.5` tag | **Done** | [04-safety-and-guardrails.md](docs/walkthrough/04-safety-and-guardrails.md) |
 | **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, takeover, `metrics.py`, reliability panel | **Planned** | — |
 | **Phase 6** | Sat 26 Dec | Per-brand config UI, 300-conv eval harness + ₹/rescue report, chaos switch & replay button, `Dockerfile`, live deployment | **Planned** | — |
 | **Phase 7** | Sun 27 Dec | Top harness failure fixes, `ARCHITECTURE.md`, finalized 2-page `docs/discovery.md`, `docs/week1-metrics.md`, live smoke tests, `v1.0` tag | **Planned** | — |
