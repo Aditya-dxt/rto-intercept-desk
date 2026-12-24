@@ -37,3 +37,10 @@ def test_extracts_all_address_fields_across_scripts() -> None:
     assert ta.pincode_shape_valid is True
     assert ta.landmark is not None and "Government school" in ta.landmark
     assert ta.line1 is not None and "Plot 9" in ta.line1
+
+    house_missing = extract_address_fields(
+        "House no is missing. Full address: B-17, Green Park Extension, landmark SBI ATM, 400021"
+    )
+    assert house_missing.line1 == "B-17, Green Park Extension"
+    assert house_missing.landmark == "SBI ATM"
+    assert house_missing.pincode == "400021"

@@ -57,23 +57,28 @@ def extract_pincode_candidate(text: str) -> str | None:
     return None
 
 
-def _clean_segment(seg: str) -> str:
-    cleaned = re.sub(
+def _strip_preamble(text: str) -> str:
+    return re.sub(
         r"^(?:the\s+address\s+is\s+wrong\.?|address\s+galat\s+hai\.?|"
+        r"house\s+no\.?\s+is\s+missing\.?\s*(?:full\s+address\s*:\s*)?|"
         r"ghar\s+ka\s+number\s+missing\s+tha\.?|मुகவரி\s+தவறு\.?|முகவரி\s+தவறு\.?|"
         r"पता\s+गलत\s+है\.?|मेरा\s+पता\s+है\.?|"
         r"sorry[, ]*|maaf\s+kijiye[, ]*|मன்னிக்கவும்[, ]*|மன்னிக்கவும்[, ]*)\s*",
         "",
-        seg.strip(),
+        text.strip(),
         flags=re.IGNORECASE,
     )
+
+
+def _clean_segment(seg: str) -> str:
+    cleaned = _strip_preamble(seg)
     cleaned = re.sub(r"\b(?:hai|h|please)\s*$", "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip(" ,.-")
 
 
 def extract_address_fields(text: str) -> AddressExtraction:
     """Extract line1, landmark, and pincode candidate from English/Hinglish/Hindi/Tamil."""
-    normalized = normalize_digits(text)
+    normalized = _strip_preamble(normalize_digits(text))
     pincode = extract_pincode_candidate(normalized)
     pin_valid = bool(pincode and len(pincode) == 6 and pincode.isdigit())
 
