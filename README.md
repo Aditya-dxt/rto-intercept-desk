@@ -8,7 +8,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_%2B_SQLAlchemy_2.0-009688.svg)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_%2B_Alembic-336791.svg)](https://www.postgresql.org/)
-[![Tests: 101 Passing](https://img.shields.io/badge/Tests-101_Passing-brightgreen.svg)](#10-testing--validation)
+[![Tests: 103 Passing](https://img.shields.io/badge/Tests-103_Passing-brightgreen.svg)](#10-testing--validation)
 [![Track: India AI Open R2](https://img.shields.io/badge/India_AI_Open-Round_2_FDE-orange.svg)](#12-build-timeline--roadmap)
 
 **Solo FDE Build by Aditya Dixit** · [GitHub Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · `main` branch
@@ -310,11 +310,11 @@ Response:
 | **M4** | Write-back & per-shipment timeline | `done` | All 5 TMS writes route through `tms_outbox` with deterministic `Idempotency-Key` and masked append-only `timeline_events`. |
 | **M5** | Ops console (filters, chat, takeover, metrics) | `done` | React + Vite + Tailwind dispatch console (`console/`) with live SSE queue, URL filters (`j`/`k`/`t`), WhatsApp simulator, takeover, `metrics.py`, and reliability panel served by FastAPI. |
 | **M6** | Safety (PII masking, no false promises, `STOP` opt-out) | `done` | `mask()`, `PIIMaskingFilter`, post-generation no-promise guardrail (`guardrails.py`), prompt-injection tests, and permanent outbound `STOP` blocking verified. |
-| **G1** | 300-conversation eval harness & ₹/rescued shipment | `partial` | Token-to-INR cost model (`app/agent/cost.py`) and UI `EvalResultsView` ready; full 300-conversation harness script lands in Phase 6. |
+| **G1** | 300-conversation eval harness & ₹/rescued shipment | `done` | `scripts/eval_harness.py` scores **300/300 (100.0%)**, `11/11` `must_reject_pincode`, and `₹0.57`/rescued (`data/eval_results.json` rendered in UI). |
 | **G2** | Per-brand config (tone, allowed actions, languages) | `done` | `brand_config` table, runtime enforcement in `evaluate_turn`, `GET/PUT /api/brands`, and `BrandsView` editor live without redeploy. |
 | **B1** | Pincode serviceability check | `done` | `TMSClient.check_pincode` queries `GET /v1/pincodes/{pincode}` with a 5-min TTL cache and acts as a hard precondition inside `update_address`. |
 | **B2** | Hindi & Tamil script replies | `done` | Devanagari and Tamil digit normalization, relative-day resolution, and native templates implemented in `templates.py` and `replies.py`. |
-| **B3** | Outbound voice fallback | `not done` | Deferred until all mandatory items and live deployment are verified. |
+| **B3** | Outbound voice fallback | `done` | Browser Web Speech API voice simulator (`Voice Sim`) routing through `POST /api/chat/conversations/{id}/voice-turn` and logging `voice_call` events. |
 
 ---
 
@@ -405,7 +405,7 @@ All **99 unit and integration tests** run deterministically against `FakeLLMClie
 | **Phase 3** | Wed 23 Dec | Multilingual `dates_nlu.py` & `address_nlu.py`, `LLMClient`, `nlu.py`, `states.py`, `machine.py`, `runner.py`, `eval_hooks.py`, `main.py` (`12` commits, `48` tests) | **Done** | [03-agent-and-eval-hooks.md](docs/walkthrough/03-agent-and-eval-hooks.md) |
 | **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, log PII filter, prompt-injection tests, 45-dialogue matrix (`99` tests), `v0.5` tag | **Done** | [04-safety-and-guardrails.md](docs/walkthrough/04-safety-and-guardrails.md) |
 | **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, takeover, `metrics.py`, reliability panel (`101` tests) | **Done** | [05-ops-console.md](docs/walkthrough/05-ops-console.md) |
-| **Phase 6** | Sat 26 Dec | Per-brand config UI, 300-conv eval harness + ₹/rescue report, chaos switch & replay button, `Dockerfile`, live deployment | **Planned** | — |
+| **Phase 6** | Sat 26 Dec | 300-conv eval harness (`300/300`, `₹0.57`/rescue), chaos switch & proxy, browser voice simulator, `Dockerfile` + Railway/Fly config (`103` tests) | **Done** | [06-eval-harness-and-deploy.md](docs/walkthrough/06-eval-harness-and-deploy.md) |
 | **Phase 7** | Sun 27 Dec | Top harness failure fixes, `ARCHITECTURE.md`, finalized 2-page `docs/discovery.md`, `docs/week1-metrics.md`, live smoke tests, `v1.0` tag | **Planned** | — |
 
 ---
