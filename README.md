@@ -8,7 +8,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_%2B_SQLAlchemy_2.0-009688.svg)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_%2B_Alembic-336791.svg)](https://www.postgresql.org/)
-[![Tests: 103 Passing](https://img.shields.io/badge/Tests-103_Passing-brightgreen.svg)](#10-testing--validation)
+[![Tests: 104 Passing](https://img.shields.io/badge/Tests-104_Passing-brightgreen.svg)](#10-testing--validation)
 [![Track: India AI Open R2](https://img.shields.io/badge/India_AI_Open-Round_2_FDE-orange.svg)](#12-build-timeline--roadmap)
 
 **Solo FDE Build by Aditya Dixit** · [GitHub Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · `main` branch
@@ -234,15 +234,19 @@ rto-intercept-desk/
 │       ├── webhooks.py               # POST /api/webhooks/tms
 │       └── eval_hooks.py             # POST /api/eval/conversations & .../messages
 ├── scripts/
-│   └── seed.py                       # Seeds demo shipments from local pack (is_seeded=True)
+│   ├── seed.py                       # Seeds demo shipments from local pack (is_seeded=True)
+│   ├── eval_harness.py               # 300-conversation gold eval & INR cost calculator
+│   ├── chaos_proxy.py                # Fault-injecting proxy for 500/429/dropped responses
+│   └── live_smoke_test.py            # Live deployment smoke test with fresh sandbox key
 ├── tests/
 │   ├── fake_tms.py                   # Fault-injecting FastAPI TMS (500s, 429s, dropped writes)
-│   ├── unit/                         # 9 unit test suites (clock, dates, nlu, machine, security, tms)
-│   └── integration/                  # 4 integration suites (tms_client, ingest/poller, outbox, eval_hooks)
+│   ├── unit/                         # 12 unit test suites (clock, dates, nlu, machine, guardrails, metrics, smoke)
+│   └── integration/                  # 5 integration suites (tms_client, ingest/poller, outbox, eval_hooks, ops/chat, matrix, chaos)
 └── docs/
     ├── discovery.md                  # 2-page FDE client discovery & risk analysis
     ├── decisions.md                  # Dated engineering trade-off log
-    └── walkthrough/                  # Phase-by-phase walkthrough notes (01..03)
+    ├── week1-metrics.md              # Week-1 production telemetry & pause thresholds
+    └── walkthrough/                  # Phase-by-phase notes & walkthrough cheat sheet (01..07)
 ```
 
 ---
@@ -370,7 +374,7 @@ make dev
 
 ## 10. Testing & Validation
 
-All **99 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`99 passed in 24.05s`, `ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
+All **104 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
 
 - **TMS Reliability (`test_tms_client.py`, `test_outbox.py`):** Verifies per-key 24-rpm buckets, `429` + `Retry-After` pauses, `5xx` storm recovery, dropped write response retries with identical `Idempotency-Key`, `GET /v1/shipments/{awb}` reconciliation, parallel shipment locking, crash-recovery startup sweeps, and shadow mode.
 - **IST Dates & Pincodes (`test_clock.py`, `test_dates.py`, `test_dates_nlu.py`, `test_address_nlu.py`):** Verifies midnight-IST Sunday boundary checks, same-day started-slot rejections, Devanagari/Tamil digit normalization, and 5-digit invalid pincode rejections.
@@ -406,13 +410,13 @@ All **99 unit and integration tests** run deterministically against `FakeLLMClie
 | **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, log PII filter, prompt-injection tests, 45-dialogue matrix (`99` tests), `v0.5` tag | **Done** | [04-safety-and-guardrails.md](docs/walkthrough/04-safety-and-guardrails.md) |
 | **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, takeover, `metrics.py`, reliability panel (`101` tests) | **Done** | [05-ops-console.md](docs/walkthrough/05-ops-console.md) |
 | **Phase 6** | Sat 26 Dec | 300-conv eval harness (`300/300`, `₹0.57`/rescue), chaos switch & proxy, browser voice simulator, `Dockerfile` + Railway/Fly config (`103` tests) | **Done** | [06-eval-harness-and-deploy.md](docs/walkthrough/06-eval-harness-and-deploy.md) |
-| **Phase 7** | Sun 27 Dec | Top harness failure fixes, `ARCHITECTURE.md`, finalized 2-page `docs/discovery.md`, `docs/week1-metrics.md`, live smoke tests, `v1.0` tag | **Planned** | — |
+| **Phase 7** | Sun 27 Dec | `ARCHITECTURE.md`, `week1-metrics.md`, `live_smoke_test.py`, walkthrough prep (`104` tests); pending live URL & screenshots | **In Progress** | [07-walkthrough-prep.md](docs/walkthrough/07-walkthrough-prep.md) |
 
 ---
 
 <div align="center">
 
 **Built solo by Aditya Dixit for India AI Open · Round 2 (Forward Deployed Engineer · Build)**  
-[Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · [Discovery Note](docs/discovery.md) · [Decisions Log](docs/decisions.md)
+[Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · [Architecture](ARCHITECTURE.md) · [Discovery Note](docs/discovery.md) · [Decisions Log](docs/decisions.md) · [Week-1 Metrics](docs/week1-metrics.md)
 
 </div>
