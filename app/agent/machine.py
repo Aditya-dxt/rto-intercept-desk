@@ -122,9 +122,9 @@ def evaluate_turn(
     # Merge any newly extracted slots into state_data.
     collecting_address = bool(data.get("line1") or data.get("landmark") or data.get("pincode"))
     if nlu.intent == "address_update" or collecting_address:
-        if nlu.line1:
+        if nlu.line1 and not data.get("line1"):
             data["line1"] = nlu.line1
-        if nlu.landmark:
+        if nlu.landmark and not data.get("landmark"):
             data["landmark"] = nlu.landmark
         if nlu.pincode:
             data["pincode"] = nlu.pincode

@@ -22,7 +22,8 @@ _LANDMARK_HI_RE = re.compile(
 _LANDMARK_TA_RE = re.compile(r"([^,\.\n]+?)\s+(?:அருகில்|பக்கத்தில்)")
 
 _HOUSE_LINE_RE = re.compile(
-    r"((?:flat|house|h\.?\s*no\.?|plot|bldg|building|block|sector|room|door|no\.|[A-Z]-\d+)"
+    r"((?:flat|house|h\.?\s*no\.?|plot|bldg|building|block|sector|room|door|no\.|"
+    r"फ्लैट|मकान|हाउस|[A-Z]-\d+)"
     r"[^,\n]*(?:,\s*[^,\n]+){0,3})",
     re.IGNORECASE,
 )
@@ -60,11 +61,13 @@ def _clean_segment(seg: str) -> str:
     cleaned = re.sub(
         r"^(?:the\s+address\s+is\s+wrong\.?|address\s+galat\s+hai\.?|"
         r"ghar\s+ka\s+number\s+missing\s+tha\.?|मुகவரி\s+தவறு\.?|முகவரி\s+தவறு\.?|"
-        r"पता\s+गलत\s+है\.?|मेरा\s+पता\s+है\.?)\s*",
+        r"पता\s+गलत\s+है\.?|मेरा\s+पता\s+है\.?|"
+        r"sorry[, ]*|maaf\s+kijiye[, ]*|मன்னிக்கவும்[, ]*|மன்னிக்கவும்[, ]*)\s*",
         "",
         seg.strip(),
         flags=re.IGNORECASE,
     )
+    cleaned = re.sub(r"\b(?:hai|h|please)\s*$", "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip(" ,.-")
 
 
@@ -109,7 +112,11 @@ def extract_address_fields(text: str) -> AddressExtraction:
             line1 = candidate_line
     elif has_addr_cue:
         parts = [_clean_segment(p) for p in stripped.split(",")]
-        parts = [p for p in parts if len(p) >= 4 and not p.isdigit()]
+        parts = [
+            p
+            for p in parts
+            if (len(p) >= 6 or any(ch.isdigit() for ch in p)) and not p.isdigit()
+        ]
         if parts:
             line1 = ", ".join(parts[:3])
 
