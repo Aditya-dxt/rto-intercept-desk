@@ -1,4 +1,6 @@
-from app.security import FieldCipher, mask, mask_phone
+import logging
+
+from app.security import FieldCipher, PIIMaskingFilter, mask, mask_phone
 
 
 def test_mask_strips_phone_and_addresses_from_strings_and_dicts() -> None:
@@ -26,3 +28,22 @@ def test_field_cipher_round_trip() -> None:
     enc = cipher.encrypt("9167021521")
     assert enc != "9167021521"
     assert cipher.decrypt(enc) == "9167021521"
+
+
+def test_pii_masking_filter_strips_phone_from_log_records() -> None:
+    flt = PIIMaskingFilter()
+    rec = logging.LogRecord(
+        name="test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="Sending message to +91 9876543210 with %s",
+        args=("Bearer my-secret-token-xyz",),
+        exc_info=None,
+    )
+    assert flt.filter(rec) is True
+    rendered = rec.getMessage()
+    assert "9876543210" not in rendered
+    assert "my-secret-token-xyz" not in rendered
+    assert "98******10" in rendered
+    assert "[REDACTED]" in rendered

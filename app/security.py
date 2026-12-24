@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import re
 from typing import Any
 
@@ -89,3 +90,29 @@ class FieldCipher:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except InvalidToken:
             return ""
+
+
+class PIIMaskingFilter(logging.Filter):
+    """Masks phone numbers and Bearer tokens in all application log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = mask_text(record.msg)
+        else:
+            record.msg = mask(record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = mask(record.args)
+            elif isinstance(record.args, tuple):
+                record.args = tuple(mask(a) for a in record.args)
+        return True
+
+
+def install_log_masking(logger_name: str = "") -> PIIMaskingFilter:
+    target = logging.getLogger(logger_name)
+    for existing in target.filters:
+        if isinstance(existing, PIIMaskingFilter):
+            return existing
+    flt = PIIMaskingFilter()
+    target.addFilter(flt)
+    return flt

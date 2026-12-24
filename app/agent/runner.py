@@ -10,7 +10,7 @@ from app.agent.cost import compute_llm_cost_inr
 from app.agent.llm.base import LLMClient
 from app.agent.machine import evaluate_turn
 from app.agent.nlu import parse_customer_message
-from app.agent.replies import build_opener_message, render_template
+from app.agent.replies import build_opener_message, compose_safe_reply, render_template
 from app.agent.states import TERMINAL_STATES, ConvState
 from app.clock import Clock, default_clock
 from app.db.models import BrandConfig, Conversation, Message, Shipment
@@ -64,6 +64,28 @@ async def start_conversation(
     async with session_maker() as session:
         shipment = await session.get(Shipment, (t_hash, awb))
         assert shipment is not None
+
+        if shipment.opted_out:
+            existing_res = await session.execute(
+                select(Conversation)
+                .where(Conversation.tenant_key_hash == t_hash, Conversation.awb == awb)
+                .order_by(Conversation.created_at.desc())
+            )
+            existing = existing_res.scalars().first()
+            if existing is None:
+                existing = Conversation(
+                    id=str(uuid.uuid4()),
+                    tenant_key_hash=t_hash,
+                    awb=awb,
+                    language_detected=shipment.preferred_language or "en",
+                    state=ConvState.OPTED_OUT.value,
+                    state_data={"turn_count": 0, "reminder_sent": False},
+                    created_at=clock.now_ist(),
+                    closed_at=clock.now_ist(),
+                )
+                session.add(existing)
+                await session.commit()
+            return existing, []
 
         # Return existing open conversation instead of duplicating state on repeated calls.
         existing_res = await session.execute(
@@ -336,25 +358,46 @@ async def process_customer_message(
 
         replies: list[str] = []
         if decision.reply_text:
+            safe_res = await compose_safe_reply(
+                llm_client,
+                instruction=f"Reply for state {decision.next_state.value} ({decision.reply_key})",
+                language=nlu.language,
+                brand=brand,
+                tone="casual",
+                fallback_text=decision.reply_text,
+                masked_context={"awb": awb, "reason_code": reason_code, "reply_key": decision.reply_key},
+            )
+            if safe_res.guardrail_blocked:
+                await record_timeline_event(
+                    session,
+                    tenant_key_hash=t_hash,
+                    awb=awb,
+                    event_type=TimelineType.GUARDRAIL_BLOCKED,
+                    actor=TimelineActor.SYSTEM,
+                    payload={"reason": safe_res.block_reason, "reply_key": decision.reply_key},
+                    correlation_id=conversation_id,
+                    clock=clock,
+                )
+            tot_in = nlu.llm_tokens_in + safe_res.tokens_in
+            tot_out = nlu.llm_tokens_out + safe_res.tokens_out
+            model_used = safe_res.model if safe_res.tokens_in else nlu.llm_model
             usage = {
-                "tokens_in": nlu.llm_tokens_in,
-                "tokens_out": nlu.llm_tokens_out,
-                "model": nlu.llm_model,
-                "cost_inr": compute_llm_cost_inr(
-                    nlu.llm_model, nlu.llm_tokens_in, nlu.llm_tokens_out
-                ),
+                "tokens_in": tot_in,
+                "tokens_out": tot_out,
+                "model": model_used,
+                "cost_inr": compute_llm_cost_inr(model_used, tot_in, tot_out),
             }
             session.add(
                 Message(
                     conversation_id=conv.id,
                     direction="out",
-                    text=decision.reply_text,
+                    text=safe_res.text,
                     lang=nlu.language,
                     llm_usage=usage,
                     created_at=now,
                 )
             )
-            replies.append(decision.reply_text)
+            replies.append(safe_res.text)
         await session.commit()
         return replies
 

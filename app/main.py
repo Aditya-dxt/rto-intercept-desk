@@ -16,7 +16,7 @@ from app.api.webhooks import router as webhooks_router
 from app.clock import Clock, default_clock
 from app.config import Settings, get_settings
 from app.db.session import create_engine_and_sessionmaker
-from app.security import FieldCipher
+from app.security import FieldCipher, install_log_masking
 from app.tms.client import TMSClient
 from app.tms.outbox import ShipmentLockRegistry, sweep_pending_outbox
 from app.tms.poller import poll_ndr_pages
@@ -34,6 +34,7 @@ def create_app(
     clock: Clock = default_clock,
     enable_background_worker: bool = True,
 ) -> FastAPI:
+    install_log_masking()
     cfg = settings or get_settings()
 
     @asynccontextmanager
