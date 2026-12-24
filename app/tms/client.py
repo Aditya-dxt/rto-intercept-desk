@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -44,6 +45,7 @@ class TMSClient:
         transport: httpx.AsyncBaseTransport | None = None,
         pincode_cache_ttl_seconds: float = 300.0,
         monotonic_fn: Callable[[], float] = time.monotonic,
+        chaos_enabled: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.buckets = buckets or BucketRegistry()
@@ -51,6 +53,8 @@ class TMSClient:
         self.clock = clock
         self.pincode_cache_ttl_seconds = pincode_cache_ttl_seconds
         self.monotonic_fn = monotonic_fn
+        self.chaos_enabled = chaos_enabled
+        self._chaos_rng = random.Random(17)
         self._pincode_cache: dict[tuple[str, str], _PincodeCacheEntry] = {}
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
@@ -78,15 +82,38 @@ class TMSClient:
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
 
+        call_num = 0
+
         async def _once() -> httpx.Response:
+            nonlocal call_num
+            call_num += 1
             await bucket.acquire(priority=priority)
-            return await self._http.request(
+            if self.chaos_enabled and call_num == 1:
+                roll = self._chaos_rng.random()
+                if roll < 0.35:
+                    return httpx.Response(500, text='{"error":"chaos_injected_500"}')
+                if roll < 0.50:
+                    return httpx.Response(
+                        429,
+                        text='{"error":"chaos_injected_429"}',
+                        headers={"Retry-After": "1"},
+                    )
+            resp = await self._http.request(
                 method,
                 path,
                 params=params,
                 json=json_body,
                 headers=headers,
             )
+            if (
+                self.chaos_enabled
+                and method == "POST"
+                and call_num == 1
+                and resp.status_code < 400
+                and self._chaos_rng.random() < 0.5
+            ):
+                raise httpx.RemoteProtocolError("chaos simulated dropped response after commit")
+            return resp
 
         def _record_retry(attempt: int, reason: str, delay: float) -> Awaitable[None] | None:
             bucket.mark_retry()

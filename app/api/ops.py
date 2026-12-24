@@ -452,6 +452,7 @@ async def update_modes(body: ModeToggleRequest, request: Request) -> dict[str, A
         request.app.state.shadow_mode = body.shadow_mode
     if body.chaos_enabled is not None:
         request.app.state.chaos_enabled = body.chaos_enabled
+        request.app.state.tms_client.chaos_enabled = body.chaos_enabled
     request.app.state.ops_bus.publish(
         "modes_updated",
         {

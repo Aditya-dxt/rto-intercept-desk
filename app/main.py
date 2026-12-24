@@ -59,6 +59,7 @@ def create_app(
             retry_policy=RetryPolicy(max_attempts=cfg.tms_max_retries),
             timeout_seconds=cfg.tms_timeout_seconds,
             clock=clock,
+            chaos_enabled=cfg.chaos_enabled,
         )
         cipher = FieldCipher(cfg.app_encryption_key)
         locks = ShipmentLockRegistry()
