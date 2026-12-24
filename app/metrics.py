@@ -13,8 +13,12 @@ from app.db.models import Message, Shipment, TimelineEvent, TMSOutbox
 RESCUED_OUTCOMES = frozenset({"reattempt", "address_update", "prepaid"})
 
 METRIC_DEFINITIONS: dict[str, str] = {
-    "contacted_rate": "Shipments with at least one outbound message divided by total NDR shipments.",
-    "within_30m_sla": "Contacted shipments where first_contact_at - ndr_attempted_at <= 30 minutes.",
+    "contacted_rate": (
+        "Shipments with at least one outbound message divided by total NDR shipments."
+    ),
+    "within_30m_sla": (
+        "Contacted shipments where first_contact_at - ndr_attempted_at <= 30 minutes."
+    ),
     "rescued_rate": (
         "Confirmed reattempt, address_update, or prepaid shipments whose TMS outbox write is done, "
         "divided by total shipments. RTO, opt-out, and abuse closures are excluded."
