@@ -63,6 +63,13 @@ export function fastForwardNoReply(conversationId: string): Promise<{ message: s
   });
 }
 
+export function sendVoiceSimTurn(conversationId: string, text: string): Promise<{ messages: string[] }> {
+  return reqJson(`/api/chat/conversations/${encodeURIComponent(conversationId)}/voice-turn`, {
+    method: "POST",
+    body: JSON.stringify({ text })
+  });
+}
+
 export function replayOutbox(outboxId: number): Promise<Record<string, unknown>> {
   return reqJson(`/api/ops/outbox/${outboxId}/replay`, { method: "POST" });
 }

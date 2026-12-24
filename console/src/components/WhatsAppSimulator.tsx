@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { fastForwardNoReply, sendCustomerSimMessage, startChat } from "../api";
+import { fastForwardNoReply, sendCustomerSimMessage, sendVoiceSimTurn, startChat } from "../api";
 import { formatIST } from "../format";
 import type { ShipmentDetailResponse } from "../types";
 
@@ -87,6 +87,27 @@ export const WhatsAppSimulator: React.FC<WhatsAppSimulatorProps> = ({ detail, on
     }
   };
 
+  const handleVoiceSim = async () => {
+    const body = input.trim() || "Kal subah delivery kar dijiye";
+    setBusy(true);
+    setErr(null);
+    try {
+      const cid = await ensureConversation();
+      const res = await sendVoiceSimTurn(cid, body);
+      if (res.messages.length > 0 && "speechSynthesis" in window) {
+        const utter = new SpeechSynthesisUtterance(res.messages[0]);
+        utter.lang = simLang === "hi" ? "hi-IN" : simLang === "ta" ? "ta-IN" : "en-IN";
+        window.speechSynthesis.speak(utter);
+      }
+      setInput("");
+      onRefresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Voice simulator failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <aside className="flex flex-col border border-rule bg-paper">
       <div className="flex items-center justify-between border-b border-rule bg-ledger px-3 py-2.5">
@@ -131,6 +152,15 @@ export const WhatsAppSimulator: React.FC<WhatsAppSimulatorProps> = ({ detail, on
               className="border border-rule bg-paper px-2 py-0.5 text-[10px] font-medium text-ink hover:border-signal"
             >
               Fast-forward no-reply
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleVoiceSim}
+              title="Browser Web Speech simulator fallback (logs voice_call)"
+              className="border border-rule bg-paper px-2 py-0.5 text-[10px] font-medium text-ink hover:border-signal"
+            >
+              Voice Sim
             </button>
           </div>
         </div>
