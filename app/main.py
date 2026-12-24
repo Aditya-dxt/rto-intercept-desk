@@ -4,14 +4,20 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.agent.llm import LLMClient, build_llm_client
+from app.api.brands import router as brands_router
+from app.api.chat import router as chat_router
 from app.api.eval_hooks import router as eval_router
+from app.api.ops import router as ops_router
+from app.api.ops_events import OpsEventBus
 from app.api.webhooks import router as webhooks_router
 from app.clock import Clock, default_clock
 from app.config import Settings, get_settings
@@ -69,6 +75,7 @@ def create_app(
         app.state.clock = clock
         app.state.shadow_mode = cfg.shadow_mode
         app.state.chaos_enabled = cfg.chaos_enabled
+        app.state.ops_bus = OpsEventBus()
 
         worker_task: asyncio.Task[None] | None = None
 
@@ -113,6 +120,9 @@ def create_app(
     app = FastAPI(title="Rescue Desk — NDR recovery for Dellivery", lifespan=lifespan)
     app.include_router(webhooks_router)
     app.include_router(eval_router)
+    app.include_router(ops_router)
+    app.include_router(chat_router)
+    app.include_router(brands_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -129,6 +139,23 @@ def create_app(
                 content={"status": "not_ready", "detail": str(exc)},
             )
         return JSONResponse(status_code=200, content={"status": "ready"})
+
+    dist_dir = Path("console/dist")
+    if dist_dir.is_dir() and (dist_dir / "index.html").is_file():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="console-assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def serve_console(full_path: str) -> FileResponse:
+            if full_path.startswith("api/"):
+                return JSONResponse(  # type: ignore[return-value]
+                    status_code=404, content={"detail": "Not found"}
+                )
+            candidate = dist_dir / full_path
+            if full_path and candidate.is_file():
+                return FileResponse(candidate)
+            return FileResponse(dist_dir / "index.html")
 
     return app
 
