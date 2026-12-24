@@ -56,14 +56,14 @@ async def test_live_smoke_script_passes_against_fake_tms() -> None:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
 
-        async with app.router.lifespan_context(app), (
+        async with (
+            app.router.lifespan_context(app),
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://app"
-            ) as ac
-        ), (
+            ) as ac,
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=fake_app), base_url="http://fake-tms"
-            ) as tc
+            ) as tc,
         ):
             report = await run_live_smoke(
                 app_base_url="http://app",
