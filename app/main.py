@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
+from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -119,6 +121,35 @@ def create_app(
                 await db_engine.dispose()
 
     app = FastAPI(title="Rescue Desk — NDR recovery for Dellivery", lifespan=lifespan)
+    chat_ip_hits: dict[str, deque[float]] = defaultdict(deque)
+    max_body_bytes = 65_536
+
+    @app.middleware("http")
+    async def security_and_limits_middleware(request: Request, call_next: object) -> Response:
+        content_len = request.headers.get("content-length")
+        if content_len and content_len.isdigit() and int(content_len) > max_body_bytes:
+            return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+
+        if request.url.path.startswith("/api/chat/"):
+            ip = request.client.host if request.client else "unknown"
+            now_ts = time.monotonic()
+            q = chat_ip_hits[ip]
+            while q and now_ts - q[0] > 60.0:
+                q.popleft()
+            if len(q) >= 60:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Chat rate limit exceeded; retry shortly"},
+                    headers={"Retry-After": "10"},
+                )
+            q.append(now_ts)
+
+        resp: Response = await call_next(request)  # type: ignore[operator]
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return resp
+
     app.include_router(webhooks_router)
     app.include_router(eval_router)
     app.include_router(ops_router)
