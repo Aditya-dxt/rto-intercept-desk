@@ -30,7 +30,7 @@ type TabId = "queue" | "metrics" | "reliability" | "brands" | "eval";
 function readInitialFilters(): Record<string, string> {
   const sp = new URLSearchParams(window.location.search);
   const out: Record<string, string> = {};
-  for (const key of ["q", "status", "reason_code", "brand", "language", "flagged"]) {
+  for (const key of ["q", "status", "reason_code", "brand", "language", "flagged", "outcome"]) {
     const val = sp.get(key);
     if (val) out[key] = val;
   }

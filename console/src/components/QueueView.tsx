@@ -142,6 +142,22 @@ export const QueueView: React.FC<QueueViewProps> = ({
           <option value="opted_out">Opted Out</option>
         </select>
 
+        <select
+          aria-label="Filter by outcome"
+          value={filters.outcome || ""}
+          onChange={(e) => onFilterChange("outcome", e.target.value)}
+          className="h-8 border border-rule bg-paper px-2 text-xs"
+        >
+          <option value="">All outcomes</option>
+          <option value="reattempt">reattempt</option>
+          <option value="address_update">address_update</option>
+          <option value="prepaid">prepaid</option>
+          <option value="rto">rto</option>
+          <option value="no_reply">no_reply</option>
+          <option value="close_politely">close_politely</option>
+          <option value="opt_out">opt_out</option>
+        </select>
+
         <button
           type="button"
           onClick={onClearFilters}

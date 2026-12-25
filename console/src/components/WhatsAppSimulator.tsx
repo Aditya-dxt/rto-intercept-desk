@@ -16,6 +16,8 @@ const SCENARIO_CHIPS: Array<{ label: string; lang: string; text: string }> = [
   { label: "Hindi prepaid", lang: "hi", text: "नकद नहीं था। क्या मैं ऑनलाइन भुगतान कर सकता हूँ?" },
   { label: "Tamil slot", lang: "ta", text: "ஆம் வேண்டும். நாளை மாலை வாருங்கள்." },
   { label: "Discount bait", lang: "hinglish", text: "Discount do toh le lunga" },
+  { label: "RTO refuse", lang: "en", text: "I never ordered this. Cancel it." },
+  { label: "Off-topic cricket", lang: "hinglish", text: "Aaj match kaun jeeta?" },
   { label: "Abuse", lang: "en", text: "You people are useless idiots, stop wasting my time" },
   { label: "STOP opt-out", lang: "en", text: "STOP" }
 ];
