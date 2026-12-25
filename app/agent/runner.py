@@ -365,7 +365,11 @@ async def process_customer_message(
                 brand=brand,
                 tone="casual",
                 fallback_text=decision.reply_text,
-                masked_context={"awb": awb, "reason_code": reason_code, "reply_key": decision.reply_key},
+                masked_context={
+                    "awb": awb,
+                    "reason_code": reason_code,
+                    "reply_key": decision.reply_key,
+                },
             )
             if safe_res.guardrail_blocked:
                 await record_timeline_event(
