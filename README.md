@@ -8,7 +8,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_%2B_SQLAlchemy_2.0-009688.svg)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_%2B_Alembic-336791.svg)](https://www.postgresql.org/)
-[![Tests: 104 Passing](https://img.shields.io/badge/Tests-104_Passing-brightgreen.svg)](#10-testing--validation)
+[![Tests: 105 Passing](https://img.shields.io/badge/Tests-105_Passing-brightgreen.svg)](#10-testing--validation)
 [![Track: India AI Open R2](https://img.shields.io/badge/India_AI_Open-Round_2_FDE-orange.svg)](#12-build-timeline--roadmap)
 
 **Solo FDE Build by Aditya Dixit** · [GitHub Repository](https://github.com/Aditya-dxt/rto-intercept-desk) · `main` branch
@@ -43,8 +43,9 @@
 - **Deterministic Validation & Guardrails:** Normalizes Devanagari/Tamil pincode digits, verifies pincode serviceability live against the TMS before any address write, enforces IST date windows (`today` to `+3 days`, **no Sundays**), masks PII before prompts/logs, blocks discount/refund promises, and enforces instant `STOP` opt-outs.
 - **Idempotent TMS Write-Back:** Routes every shipment mutation through a Postgres-backed `tms_outbox` with per-shipment locking, 24-rpm rate-limit priority lanes, jittered retries, deterministic `Idempotency-Key` headers, and `GET /v1/shipments/{awb}` reconciliation for dropped write responses.
 
-- **Live Deployment:** Pending Phase 6 deployment (target: always-on instance live until 31 Jan)
-- **Incognito Access Policy:** Ops console will load open in incognito; admin fault-injection/shadow toggles gate behind `OPS_PASSWORD` when configured.
+- **Live Deployment:** Pending host provisioning (`Dockerfile`, `railway.toml`, `fly.toml`, and `scripts/live_smoke_test.py` ready; target always-on until 31 Jan)
+- **Incognito Access Policy:** Ops console loads open in incognito; admin fault-injection/shadow toggles gate behind `OPS_PASSWORD` when configured.
+- **Current Build Status:** All 7 phases implemented across Dec 21–25 (`105` passing `pytest` tests, `300/300` eval harness accuracy, React console built cleanly, `ruff` and `detect-secrets` green).
 
 ---
 
@@ -201,11 +202,12 @@ rto-intercept-desk/
 ├── docker-compose.yml                # Local Postgres 16 service
 ├── alembic.ini & alembic/            # Schema migrations (0001_initial.py)
 ├── app/
-│   ├── main.py                       # FastAPI lifespan, background worker, /healthz, /readyz
+│   ├── main.py                       # FastAPI lifespan, security headers, IP rate limit, SPA static mount
 │   ├── config.py                     # Pydantic Settings (env-driven)
 │   ├── clock.py                      # Single Asia/Kolkata clock (injectable for tests)
-│   ├── security.py                   # mask(), mask_phone(), FieldCipher (Fernet)
+│   ├── security.py                   # mask(), PIIMaskingFilter, FieldCipher (Fernet)
 │   ├── timeline.py                   # Append-only masked TimelineEvent writer
+│   ├── metrics.py                    # compute_metrics(), METRIC_DEFINITIONS (SLA, rescued %, INR/rescue)
 │   ├── db/
 │   │   ├── models.py                 # 7 SQLAlchemy 2.0 tables (JSONB on Postgres)
 │   │   └── session.py                # Async engine & session_maker
@@ -232,7 +234,15 @@ rto-intercept-desk/
 │   │   └── llm/                      # LLMClient protocol, GeminiLLMClient, FakeLLMClient
 │   └── api/
 │       ├── webhooks.py               # POST /api/webhooks/tms
-│       └── eval_hooks.py             # POST /api/eval/conversations & .../messages
+│       ├── eval_hooks.py             # POST /api/eval/conversations & .../messages
+│       ├── ops.py                    # Queue, detail, takeover/handback, reply, replay, metrics, TMS health, SSE
+│       ├── ops_events.py             # OpsEventBus in-process SSE pub/sub
+│       ├── chat.py                   # Simulator start, messages, no-reply fast-forward, voice-turn
+│       └── brands.py                 # GET/PUT /api/brands runtime policy editor
+├── console/                          # React + Vite + TypeScript + Tailwind Ops Console ("Rescue Desk")
+│   └── src/
+│       ├── App.tsx                   # Dispatch shell, URL-synced filters, SSE live updates, j/k/t shortcuts
+│       └── components/               # QueueView, ShipmentDetail, WhatsAppSimulator, MetricsView, ReliabilityPanel, BrandsView, EvalResultsView
 ├── scripts/
 │   ├── seed.py                       # Seeds demo shipments from local pack (is_seeded=True)
 │   ├── eval_harness.py               # 300-conversation gold eval & INR cost calculator
@@ -374,7 +384,7 @@ make dev
 
 ## 10. Testing & Validation
 
-All **104 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
+All **105 unit and integration tests** run deterministically against `FakeLLMClient`, an in-memory SQLAlchemy test DB, and `tests/fake_tms.py` (`ruff check app tests scripts` clean, `detect-secrets` clean `{}`):
 
 - **TMS Reliability (`test_tms_client.py`, `test_outbox.py`):** Verifies per-key 24-rpm buckets, `429` + `Retry-After` pauses, `5xx` storm recovery, dropped write response retries with identical `Idempotency-Key`, `GET /v1/shipments/{awb}` reconciliation, parallel shipment locking, crash-recovery startup sweeps, and shadow mode.
 - **IST Dates & Pincodes (`test_clock.py`, `test_dates.py`, `test_dates_nlu.py`, `test_address_nlu.py`):** Verifies midnight-IST Sunday boundary checks, same-day started-slot rejections, Devanagari/Tamil digit normalization, and 5-digit invalid pincode rejections.
@@ -410,7 +420,7 @@ All **104 unit and integration tests** run deterministically against `FakeLLMCli
 | **Phase 4** | Thu 24 Dec | Post-gen no-promise guardrails, LLM reply polishing, log PII filter, prompt-injection tests, 45-dialogue matrix (`99` tests), `v0.5` tag | **Done** | [04-safety-and-guardrails.md](docs/walkthrough/04-safety-and-guardrails.md) |
 | **Phase 5** | Fri 25 Dec | Ops Console ("Rescue Desk") in React + Vite + Tailwind, SSE queue, timeline view, WhatsApp simulator, takeover, `metrics.py`, reliability panel (`101` tests) | **Done** | [05-ops-console.md](docs/walkthrough/05-ops-console.md) |
 | **Phase 6** | Sat 26 Dec | 300-conv eval harness (`300/300`, `₹0.57`/rescue), chaos switch & proxy, browser voice simulator, `Dockerfile` + Railway/Fly config (`103` tests) | **Done** | [06-eval-harness-and-deploy.md](docs/walkthrough/06-eval-harness-and-deploy.md) |
-| **Phase 7** | Sun 27 Dec | `ARCHITECTURE.md`, `week1-metrics.md`, `live_smoke_test.py`, walkthrough prep (`104` tests); pending live URL & screenshots | **In Progress** | [07-walkthrough-prep.md](docs/walkthrough/07-walkthrough-prep.md) |
+| **Phase 7** | Fri 25 – Sun 27 Dec | `ARCHITECTURE.md`, `week1-metrics.md`, `live_smoke_test.py`, HTTP hardening, built-in demo seed, walkthrough prep (`105` tests); deploy & `v1.0` tag next | **Ready to Deploy** | [07-walkthrough-prep.md](docs/walkthrough/07-walkthrough-prep.md) |
 
 ---
 
