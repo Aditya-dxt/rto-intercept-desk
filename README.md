@@ -368,7 +368,7 @@ make dev
 | `TMS_TEST_API_KEY` | Separate key for live smoke tests | *(local `.env` only)* |
 | `LLM_PROVIDER` | LLM provider selector | `gemini` |
 | `LLM_API_KEY` | Gemini API key (empty uses deterministic NLU) | *(local `.env` only)* |
-| `LLM_MODEL` | Fast structured-output model | `gemini-2.0-flash` |
+| `LLM_MODEL` | Fast structured-output model | `gemini-3.5-flash-lite` |
 | `ENABLE_EVAL_HOOKS` | Enables `/api/eval/*` endpoints (`404` when `false`) | `false` (`true` on live eval) |
 | `OPS_PASSWORD` | Optional admin password for chaos/shadow toggles | *(empty = open)* |
 | `APP_ENCRYPTION_KEY` | Secret used by `FieldCipher` for stored phones/keys | *(local `.env` only)* |

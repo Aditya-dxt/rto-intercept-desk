@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = Field(default="gemini")
     llm_api_key: str = Field(default="")
-    llm_model: str = Field(default="gemini-2.0-flash")
+    llm_model: str = Field(default="gemini-3.5-flash-lite")
 
     enable_eval_hooks: bool = Field(default=False)
     ops_password: str = Field(default="")
