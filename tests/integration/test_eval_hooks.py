@@ -242,3 +242,65 @@ async def test_eval_hooks_cover_all_nine_outcomes_and_subtleties() -> None:
     finally:
         await tms_client.close()
         await engine.dispose()
+
+
+class _ParaphrasingLLM:
+    async def parse_turn(self, **_kwargs):  # type: ignore[no-untyped-def]
+        from app.agent.llm.base import LLMParseOutput
+
+        return LLMParseOutput()
+
+    async def compose_reply(self, **_kwargs):  # type: ignore[no-untyped-def]
+        from app.agent.llm.base import LLMReplyOutput
+
+        return LLMReplyOutput(
+            text="That pincode looks slightly off. Please share a valid 6-digit pincode.",
+            tokens_in=40,
+            tokens_out=15,
+            model="gemini-3.5-flash-lite",
+            cost_inr=0.001,
+        )
+
+
+async def test_deterministic_reject_pincode_not_paraphrased_by_llm() -> None:
+    fake_state = FakeTMSState()
+    fake_state.seed_sample_ndr("DLVPIN01")
+    fake_state.ndrs["DLVPIN01"]["reason_code"] = "ADDRESS_ISSUE"
+    fake_app, _ = create_fake_tms_app(fake_state)
+
+    engine, session_maker = create_engine_and_sessionmaker("sqlite+aiosqlite:///:memory:")
+    clk = _clk()
+    tms_client = TMSClient(
+        base_url="http://fake-tms",
+        clock=clk,
+        transport=httpx.ASGITransport(app=fake_app),
+    )
+    app = create_app(
+        settings=Settings(
+            enable_eval_hooks=True,
+            tms_api_key="default-key",  # pragma: allowlist secret
+        ),
+        engine=engine,
+        session_maker=session_maker,
+        tms_client=tms_client,
+        llm_client=_ParaphrasingLLM(),
+        clock=clk,
+        enable_background_worker=False,
+    )
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        with TestClient(app) as tc:
+            conv = tc.post(
+                "/api/eval/conversations",
+                json={"awb": "DLVPIN01", "tms_api_key": "k1"},  # pragma: allowlist secret
+            ).json()
+            res = tc.post(
+                f"/api/eval/conversations/{conv['conversation_id']}/messages",
+                json={"text": "Flat 10, Green Park, near SBI ATM, pincode 41102"},
+            )
+            assert res.status_code == 200
+            assert "41102" in res.json()["messages"][0]["text"]
+    finally:
+        await tms_client.close()
+        await engine.dispose()

@@ -29,6 +29,31 @@ class ConversationNotFoundError(LookupError):
     pass
 
 
+# Reviewed templates whose exact facts (pincode, Sunday, dates/slots, confirmations, safety copy)
+# must never be paraphrased away by an LLM rewrite.
+_DETERMINISTIC_REPLY_KEYS = frozenset(
+    {
+        "reject_pincode",
+        "reject_sunday",
+        "reject_out_of_window",
+        "reject_past_slot",
+        "confirm_reattempt",
+        "confirm_address",
+        "confirm_prepaid",
+        "confirm_rto",
+        "done_reattempt",
+        "done_address",
+        "done_prepaid",
+        "done_rto",
+        "no_promise",
+        "opt_out_confirmed",
+        "close_politely",
+        "brand_action_disabled",
+        "terminal_ack",
+    }
+)
+
+
 async def start_conversation(
     session_maker: async_sessionmaker[AsyncSession],
     tms_client: TMSClient,
@@ -358,8 +383,9 @@ async def process_customer_message(
 
         replies: list[str] = []
         if decision.reply_text:
+            reply_llm = None if decision.reply_key in _DETERMINISTIC_REPLY_KEYS else llm_client
             safe_res = await compose_safe_reply(
-                llm_client,
+                reply_llm,
                 instruction=f"Reply for state {decision.next_state.value} ({decision.reply_key})",
                 language=nlu.language,
                 brand=brand,
